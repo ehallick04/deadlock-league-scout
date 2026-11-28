@@ -11,7 +11,7 @@ Live: https://deadlock-league-scout.streamlit.app
   checking who was on each side (at least 4 of each roster on opposite sides by
   default), so nobody has to submit match IDs. Shows date, opponent, result and
   both lineups, and exports to CSV. "Whole league" scans every team at once
-  (about a minute) and lists each game once, same-division games by default
+  (1-3 minutes) and lists each game once, same-division games by default
   since cross-division ones are usually scrims.
 - **Standings** - every league team ranked by its players' average rank.
   Unranked players don't count and teams with too few ranked players aren't

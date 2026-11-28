@@ -114,7 +114,7 @@ def render_league():
     days = c1.number_input("Days to look back", 1, 90, 30, key="ml_days")
     min_each = c2.slider("Players from each roster needed on their side", 3, 6, 4, key="ml_min")
     if not st.button("Scan the whole league", type="primary",
-                     help="About 20 API requests; takes a minute or two.") \
+                     help="About 20 API requests; takes 1-3 minutes.") \
             and not st.session_state.get("ml_ran"):
         st.info(f"Checks every team's custom games against all {len(LEAGUE)} league "
                 "rosters and lists each game once.")
