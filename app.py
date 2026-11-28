@@ -1,16 +1,4 @@
-"""
-app.py — league team scouting and standings, as a web app.
-
-A runner on top of deadlock.py. No HTTP and no game logic lives here; this
-file only collects input and displays results. Two modes: Teams (scout
-league teams) and Standings (league teams ranked by their players' average
-rank).
-
-Run locally:
-    ./run.sh
-
-Deploy free: push this folder to GitHub, then connect it at share.streamlit.io
-"""
+"""app.py - league team scouting and standings, as a web app."""
 
 import time
 
@@ -37,13 +25,7 @@ from teams import LEAGUE, TEAMS, divisions, roster_many
 
 st.set_page_config(page_title="Deadlock Scout", page_icon="🔒", layout="wide")
 
-# Streamlit renders every DataFrame through pyarrow, and Anaconda's base
-# environment ships a pyarrow built against a different numpy than the one
-# beside it. Left alone, that surfaces far from its cause: the app loads, then
-# the first st.dataframe raises an ImportError from deep inside pyarrow.lib,
-# which reads as a bug here rather than in the interpreter it was launched
-# from. Checking at startup turns a traceback into a sentence. Costs nothing
-# where pyarrow is fine, so it is harmless on Streamlit Cloud.
+# anaconda's base env ships a broken pyarrow - say so instead of crashing later
 try:
     import pyarrow as _pyarrow  # noqa: F401
 except Exception as _arrow_error:                       # pragma: no cover
@@ -62,10 +44,7 @@ except Exception as _arrow_error:                       # pragma: no cover
     st.caption(f"Running from: `{_sys.prefix}`")
     st.stop()
 
-# Before anything renders. The deployed app has a public URL, and once it is
-# pointed at the scouting server its secrets amount to a logged-in session --
-# so the gate is what stops the link itself being access. No-op when no
-# password is configured, which keeps local runs frictionless.
+# password gate; does nothing when no password is set
 import gate  # noqa: E402
 
 gate.require_access()
@@ -237,8 +216,8 @@ def load_ability_slots(hero_id):
 @st.cache_data(ttl=7 * 24 * 3600, show_spinner=False)
 def load_hero_names():
     """
-    Playable heroes only -- the assets also carry in-development and
-    disabled ones, which have no match data and only clutter a picker.
+    Playable heroes only -- the assets also carry in-development and disabled
+    ones, which have no match data and only clutter a picker.
     """
     try:
         return playable_hero_names()
@@ -258,10 +237,6 @@ mode = st.sidebar.radio(
          "league team by its players' average rank.")
 st.sidebar.divider()
 
-# Which data path is in use. Worth showing rather than leaving implicit: the
-# same report reads differently depending on whether it came straight from the
-# API or from the shared store, and "why are these numbers different" is a bad
-# question to have to answer from memory.
 gate.sign_out_button()
 
 try:
@@ -278,7 +253,7 @@ if mode == "Standings":
 
 st.sidebar.header("Who")
 
-use_custom = st.sidebar.checkbox("Custom — paste IDs below", value=False)
+use_custom = st.sidebar.checkbox("Custom - paste IDs below", value=False)
 
 # Every league team from rosters.json, as a searchable multiselect: 150-odd
 # checkboxes would be unusable.
@@ -296,13 +271,13 @@ if LEAGUE:
                                             key="lg_whole"):
         league_picks = pool
 else:
-    st.sidebar.caption("No rosters.json yet — run build_rosters.py to add "
+    st.sidebar.caption("No rosters.json yet - run build_rosters.py to add "
                        "every league team.")
 
 selections = league_picks
 
 if len(selections) > 8:
-    st.sidebar.warning(f"{len(selections)} teams selected — that is a lot of "
+    st.sidebar.warning(f"{len(selections)} teams selected - that is a lot of "
                        "API calls on the first build. Cached after that.")
 ids, labels = ([], {})
 if selections:
@@ -326,7 +301,7 @@ if use_custom:
         height=90,
         placeholder="Open the team page, Ctrl+A then Ctrl+C, and paste here",
         help="Works with a plain Ctrl+A/Ctrl+C paste, a saved page, or the "
-             "all-teams directory. Nothing is fetched — it only reads what "
+             "all-teams directory. Nothing is fetched - it only reads what "
              "you paste.",
     )
     uploaded = st.sidebar.file_uploader(
@@ -344,8 +319,8 @@ if use_custom:
                    "walks every team page in your own session and downloads "
                    "dse_rosters.html. Then run, in the project folder:")
         st.code("python build_rosters.py dse_rosters.html", language="bash")
-        st.caption("Commit the rosters.json it writes and every teammate — "
-                   "and this app — gets the rosters with no importing.")
+        st.caption("Commit the rosters.json it writes and every teammate - "
+                   "and this app - gets the rosters with no importing.")
         st.code(HARVESTER, language="javascript")
 
     page_text = pasted or ""
@@ -386,8 +361,8 @@ if use_custom:
 # ---- narrow to individual players, once there is a roster to narrow
 if len(ids) > 1:
     with st.sidebar.expander(f"Players ({len(ids)})", expanded=False):
-        st.caption("Untick to scout a subset. Everything downstream — "
-                   "reports, builds, matches — follows this.")
+        st.caption("Untick to scout a subset. Everything downstream - "
+                   "reports, builds, matches - follows this.")
 
         def _who(account_id):
             info = labels.get(account_id, {})
@@ -409,7 +384,7 @@ if len(ids) > 1:
         ids = kept
         labels = {a: labels[a] for a in kept if a in labels}
     elif not kept:
-        st.sidebar.warning("No players ticked — showing everyone.")
+        st.sidebar.warning("No players ticked - showing everyone.")
 
 if selections:
     st.sidebar.success(f"{len(ids)} players selected")
@@ -475,7 +450,7 @@ with st.sidebar.expander("Cache"):
                "straight back.")
 
     permanent_only = st.checkbox("Permanent data only", value=True,
-                                 help="Assets and finished match metadata — "
+                                 help="Assets and finished match metadata - "
                                       "never goes stale, so the bundle keeps "
                                       "working forever.")
 
@@ -529,7 +504,7 @@ with st.sidebar.expander("Cache"):
 # --------------------------------------------------------------- main
 
 if st.session_state.get("directory"):
-    with st.expander(f"Team directory — {len(st.session_state.directory)} teams"):
+    with st.expander(f"Team directory - {len(st.session_state.directory)} teams"):
         directory = st.session_state.directory
         divisions = sorted({t.get("division", "") for t in directory if t.get("division")})
         c1, c2 = st.columns([2, 1])
@@ -538,7 +513,7 @@ if st.session_state.get("directory"):
         rows = find_teams(directory, q)
         if div != "All":
             rows = [t for t in rows if t.get("division") == div]
-        st.caption("This page has no account IDs — only team names and IDs. "
+        st.caption("This page has no account IDs - only team names and IDs. "
                    "Open a team's page in your browser, then paste it in the "
                    "sidebar to load that roster.")
         cols = [c for c in ("team", "division", "team_id", "url")
@@ -547,7 +522,7 @@ if st.session_state.get("directory"):
                      hide_index=True, use_container_width=True)
 
 st.title("Deadlock Scouting Report")
-st.caption("Most-played heroes, win rates, and ranks — from the community "
+st.caption("Most-played heroes, win rates, and ranks - from the community "
            "Deadlock API.")
 
 if not ids:
@@ -598,11 +573,11 @@ c4.metric("Overall win rate",
 if meta:
     if meta.get("subs"):
         st.warning(f"**{len(meta['subs'])} stand-in(s)** detected across "
-                   f"{meta['matches_inspected']} matches — shown with a SUB tag.")
+                   f"{meta['matches_inspected']} matches - shown with a SUB tag.")
     sizes = ", ".join(f"{n} in {c} matches"
                       for n, c in meta["stack_sizes"].items())
     verified = meta.get("sides_known")
-    note = (f"**Team games only** — {meta['shared_matches']} matches with at "
+    note = (f"**Team games only** - {meta['shared_matches']} matches with at "
             f"least {meta['min_players']} roster members "
             + ("**on the same side**" if verified
                else "in the lobby (sides unverified)")
@@ -637,7 +612,7 @@ with tab_objectives:
         st.error(f"Could not load the objectives view: {import_error}")
     else:
         if not scout_server.configured():
-            st.info("Point the app at your server to use this — the objective "
+            st.info("Point the app at your server to use this - the objective "
                     "timeline has to be requested and stored, and that is what "
                     "the server does.")
         elif not ids:
@@ -697,13 +672,13 @@ with tab_hero:
                 max_value=float(max(totals["pick_share"].max(), 1))),
             "avg_win_rate": st.column_config.NumberColumn(
                 "Avg WR", format="%.1f%%",
-                help="Mean of individual win rates — equal weight per player"),
+                help="Mean of individual win rates - equal weight per player"),
             "players": st.column_config.NumberColumn("Players"),
             "matches": st.column_config.NumberColumn("Played"),
             "wins": st.column_config.NumberColumn("Wins"),
             "win_rate": st.column_config.NumberColumn(
                 "Pooled WR", format="%.1f%%",
-                help="Total wins / total games — weighted by volume"),
+                help="Total wins / total games - weighted by volume"),
         },
     )
     st.caption("**Pick share** averages each player's own usage rate, so every "
@@ -720,7 +695,7 @@ with tab_player:
         team = f" · {p['team']}" if p.get("team") else ""
         extra = (f" ({p['team_matches']} of {p['custom_matches']} customs)"
                  if "team_matches" in p else "")
-        header = (f"**{who}**{team} — {p['rank_label']} · "
+        header = (f"**{who}**{team} - {p['rank_label']} · "
                   f"{p['total_matches']} matches{extra}")
         with st.expander(header, expanded=len(players) <= 6):
             if not p["heroes"]:
@@ -759,7 +734,7 @@ with tab_team:
             if record and record["matches"]:
                 rate = ("" if record["win_rate"] is None
                         else f", {record['win_rate']:.1f}% win rate")
-                st.subheader(f"{team} — {record['matches']} matches{rate}")
+                st.subheader(f"{team} - {record['matches']} matches{rate}")
                 st.caption(f"{player_games} player-games across "
                            f"{sub['row_key'].nunique()} players. The table "
                            "below counts player-games, so its total is larger "
@@ -767,7 +742,7 @@ with tab_team:
             else:
                 wr = (sub["wins"].sum() / player_games * 100
                       if player_games else 0)
-                st.subheader(f"{team} — {player_games} player-games, "
+                st.subheader(f"{team} - {player_games} player-games, "
                              f"{wr:.1f}% win rate")
                 st.caption("Distinct match counts need **Only games they "
                            "played together**; without it this sums each "
@@ -809,7 +784,7 @@ with tab_match:
         if comps:
             mirrors = mirror_matches(comps)
             if mirrors:
-                st.info(f"**{len(mirrors)} of {len(comps)} are pro vs pro** — "
+                st.info(f"**{len(mirrors)} of {len(comps)} are pro vs pro** - "
                         "both lineups are teams you selected, so both sides "
                         "are counted below. Filter by team to separate them.")
 
@@ -847,13 +822,13 @@ with tab_match:
                 ours = m.get("side_names", {}).get(m.get("our_side"), "")
                 if m.get("mirror"):
                     won_by = (m.get("side_names") or {}).get(m.get("winner"), "")
-                    result = f" — {won_by} won" if won_by else ""
+                    result = f" - {won_by} won" if won_by else ""
                     header = (f"{m.get('matchup') or 'pro vs pro'}{result}"
                               f"  ·  {when} {mins}  ·  {m['match_id']}")
                 else:
                     result = ("" if m["winner"] is None else
-                              (" — WIN" if m["our_side"] == m["winner"]
-                               else " — LOSS"))
+                              (" - WIN" if m["our_side"] == m["winner"]
+                               else " - LOSS"))
                     header = (f"{ours or 'match'} {result}  ·  {when} {mins}"
                               f"  ·  {m['match_id']}")
 
@@ -900,7 +875,7 @@ with tab_comps:
     else:
         found = lineup_teams(lineups)
         if len(lineups) >= match_limit:
-            st.warning(f"Hit the {match_limit}-match limit — results are "
+            st.warning(f"Hit the {match_limit}-match limit - results are "
                        "ordered newest first, so older games in this window "
                        "were left out. Raise the limit for the full picture.")
         st.caption(f"{len(lineups)} matches · sides seen: "
@@ -965,7 +940,7 @@ with tab_items:
                    "the table is reading the build.")
         split = st.checkbox(
             "Split by hero", value=False,
-            help="Buckets the same single request by hero — no extra "
+            help="Buckets the same single request by hero - no extra "
                  "requests, one row set per hero they played.")
         try:
             rows = (load_buy_order_bucketed(*key, "hero") if split
@@ -975,7 +950,7 @@ with tab_items:
 
         if not rows:
             st.info("Nothing came back. Widen the window, lower **Min "
-                    "matches**, or loosen the match modes — custom lobbies "
+                    "matches**, or loosen the match modes - custom lobbies "
                     "alone are a thin sample.")
             with st.expander("What the API actually returned"):
                 try:
@@ -1056,7 +1031,7 @@ with tab_items:
         st.caption("One game at a time, straight out of match metadata: the "
                    "purchase sequence in a specific game against a specific "
                    "lineup, with items and ability points on one clock. For "
-                   "**averages**, use Buy order instead — it covers a larger "
+                   "**averages**, use Buy order instead - it covers a larger "
                    "population and costs a fraction of the requests. This "
                    "view is for the matchup, not the mean.")
 
@@ -1080,7 +1055,7 @@ with tab_items:
                        f"{info['megabytes']} MB, last synced {info['last_sync']}. "
                        "Refresh it with `python store.py sync`.")
         else:
-            st.caption("No local store yet — run `python store.py sync` to "
+            st.caption("No local store yet - run `python store.py sync` to "
                        "build one, then this reads from disk with no requests.")
 
         labels_tuple = tuple((k, tuple(sorted(v.items())))
@@ -1112,7 +1087,7 @@ with tab_items:
         else:
             read = len({r["match_id"] for r in brows})
             if source != "Local store" and read >= how_many:
-                st.warning(f"Hit the {how_many}-match limit — newest first, "
+                st.warning(f"Hit the {how_many}-match limit - newest first, "
                            "so older games were left out.")
             summary = build_summary(brows, kind=kind_key)
             sframe = pd.DataFrame(summary)
@@ -1150,7 +1125,7 @@ with tab_items:
             here = [r for r in brows if r["match_id"] == pick]
             sides_here = sorted({r.get("team") or "" for r in here})
             if len([t for t in sides_here if t]) > 1:
-                st.caption("**Pro vs pro** — " + " vs ".join(t for t in
+                st.caption("**Pro vs pro** - " + " vs ".join(t for t in
                                                              sides_here if t)
                            + ". Both lineups are yours; the grouping below "
                              "keeps them apart.")
@@ -1168,7 +1143,7 @@ with tab_items:
                 hero = seq[0].get("hero") or "?"
                 won = seq[0].get("won")
                 tag = "" if won is None else (" · won" if won else " · lost")
-                with st.expander(f"{player} — {hero}{tag} "
+                with st.expander(f"{player} - {hero}{tag} "
                                  f"({len(seq)} purchases)"):
                     st.dataframe(
                         pd.DataFrame(seq)[["buy_time", "item"]],
@@ -1187,7 +1162,7 @@ with tab_items:
         except Exception as e:
             edges, _ = [], st.error(f"Could not load transitions: {e}")
         if not edges:
-            st.info("No transitions at these filters — usually too few games.")
+            st.info("No transitions at these filters - usually too few games.")
         else:
             eframe = pd.DataFrame(edges)
             st.dataframe(
@@ -1208,7 +1183,7 @@ with tab_items:
     # ------------------------------------------------ per-player breakdown
     st.divider()
     st.subheader("Per player")
-    st.caption(f"One request per player — {len(ids)} selected, paced under the "
+    st.caption(f"One request per player - {len(ids)} selected, paced under the "
                "analytics rate limit. Cached for an hour once loaded.")
     if st.button("Load per-player buy order"):
         st.session_state.item_players = True
@@ -1223,7 +1198,7 @@ with tab_items:
             prows, _ = [], st.error(f"Could not load per-player order: {e}")
 
         if not prows:
-            st.info("No per-player rows — usually too thin a sample once it "
+            st.info("No per-player rows - usually too thin a sample once it "
                     "is split by player.")
         else:
             pframe = pd.DataFrame(prows)
@@ -1254,7 +1229,7 @@ with tab_items:
     # ------------------------------------------------ a player's normal build
     st.divider()
     st.subheader("Standard build")
-    st.caption("What a player normally buys on one hero — the items they take "
+    st.caption("What a player normally buys on one hero - the items they take "
                "in most of their games, in buy order. One request per player.")
 
     sb1, sb2 = st.columns([2, 1])
@@ -1278,7 +1253,7 @@ with tab_items:
             who = labels.get(focus, {}).get("ign") or str(focus)
             choice = st.selectbox(
                 "Hero", played,
-                format_func=lambda h: (f"{h['hero']} — {h['matches']} games"
+                format_func=lambda h: (f"{h['hero']} - {h['matches']} games"
                                        + (f", {h['win_rate']:.0f}%"
                                           if h["win_rate"] is not None else "")),
                 key="sb_hero")
@@ -1297,11 +1272,11 @@ with tab_items:
                         "window.")
             else:
                 build = builds[0]
-                st.markdown(f"**{who} — {choice['hero']}**  ·  "
+                st.markdown(f"**{who} - {choice['hero']}**  ·  "
                             f"{choice['matches']} games in window")
                 cc, sc = st.columns(2)
                 with cc:
-                    st.markdown(f"**Core** — in {core_share}%+ of games")
+                    st.markdown(f"**Core** - in {core_share}%+ of games")
                     if build["core"]:
                         st.dataframe(
                             pd.DataFrame(build["core"])[
@@ -1317,9 +1292,9 @@ with tab_items:
                                     "WR", format="%.0f%%"),
                             })
                     else:
-                        st.caption("Nothing clears the threshold — lower it.")
+                        st.caption("Nothing clears the threshold - lower it.")
                 with sc:
-                    st.markdown("**Situational** — everything else")
+                    st.markdown("**Situational** - everything else")
                     if build["situational"]:
                         st.dataframe(
                             pd.DataFrame(build["situational"]).head(15)[
@@ -1336,7 +1311,7 @@ with tab_items:
                             })
                     else:
                         st.caption("Nothing outside the core.")
-                st.caption(f"Share is out of {build['games']} — the most-bought "
+                st.caption(f"Share is out of {build['games']} - the most-bought "
                            "item's count, since item-stats does not report "
                            "games played directly.")
 
@@ -1344,7 +1319,7 @@ with tab_items:
     st.divider()
     st.subheader("Ability point order")
     if hero_id is None:
-        st.caption("Pick a hero above — this endpoint needs one.")
+        st.caption("Pick a hero above - this endpoint needs one.")
     else:
         style = st.radio(
             "Show abilities as", list(ABILITY_STYLES), horizontal=True,
@@ -1355,7 +1330,7 @@ with tab_items:
         slots = load_ability_slots(hero_id)
         if style != "Names" and not slots:
             st.warning(
-                f"No slot numbers for {hero_choice} — its hero asset does not "
+                f"No slot numbers for {hero_choice} - its hero asset does not "
                 "name the four signature slots, so this falls back to ability "
                 "names.")
         try:

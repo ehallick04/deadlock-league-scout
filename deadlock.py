@@ -1,12 +1,4 @@
-"""
-deadlock.py — what the data MEANS. Ranks, heroes, players, win rates.
-
-Every function here RETURNS data. None of them print. That's what makes
-them reusable: main.py prints them, a future script could chart them or
-write them to a database, and neither one has to change this file.
-
-    from deadlock import build_report, rank_name
-"""
+"""deadlock.py - what the data MEANS. Ranks, heroes, players, win rates."""
 
 import math
 import os
@@ -33,12 +25,6 @@ STEAMID64_BASE = 76561197960265728
 # player_match_outcome values, per the API docs
 WIN, LOSS = 1, 2
 
-# What counts as a "real" match. These are the API's own defaults, spelled
-# out here so the choice is visible rather than implied.
-#   game_mode:  normal | street_brawl
-#   match_mode: unranked | private_lobby | coop_bot | ranked |
-#               server_test | tutorial | hero_labs
-# private_lobby is custom games; coop_bot is vs AI. Both excluded by default.
 DEFAULT_GAME_MODE = "normal"
 DEFAULT_MATCH_MODE = "ranked,unranked"
 
@@ -58,9 +44,6 @@ def parse_ids(items):
     """
     Pull account ids out of whatever you throw at this: bare numbers,
     statlocker profile URLs, comma- or space-separated lists.
-
-        parse_ids(["https://statlocker.gg/profile/880934744/matches?mode=standard"])
-        -> [880934744]
     """
     ids = []
     for item in items:
@@ -137,20 +120,13 @@ def heroes(refresh=False):
 
 
 def hero_names(refresh=False):
-    """
-    {hero_id: name} for EVERY hero in the assets, playable or not.
-
-    Kept complete on purpose: an old match may feature a hero since disabled,
-    and it should still get a name rather than showing as "hero 31".
-    Use playable_hero_ids() to decide what belongs in a picker or an
-    analysis.
-    """
+    """{hero_id: name} for EVERY hero in the assets, playable or not."""
     return {h["id"]: h.get("name") or h.get("class_name") for h in heroes(refresh)}
 
 
 # Assets carry heroes that are not in the game: in development, disabled,
 # testing-only. They have little or no match data, so they clutter pickers
-# and — worse — give an analysis a baseline built on a handful of games.
+# and - worse - give an analysis a baseline built on a handful of games.
 UNPLAYABLE_FLAGS = ("disabled", "in_development", "needs_testing",
                     "limited_testing", "prerelease_only",
                     "assigned_players_only")
@@ -187,12 +163,8 @@ def playable_hero_names(refresh=False):
 def hero_stats(account_ids, days=30,
                match_mode=DEFAULT_MATCH_MODE, game_mode=DEFAULT_GAME_MODE):
     """
-    Per-hero matches_played / wins for these players over the last `days`.
-    ONE batched call — /v1/players/hero-stats accepts multiple account_ids.
-
-        hero_stats(ids, match_mode="ranked")                  # ranked only
-        hero_stats(ids, match_mode="private_lobby")           # customs only
-        hero_stats(ids, game_mode="street_brawl")             # brawl instead
+    Per-hero matches_played / wins for these players over the last `days`. ONE
+    batched call - /v1/players/hero-stats accepts multiple account_ids.
     """
     since = int(time.time()) - days * 86400
     return get_json(
@@ -207,16 +179,9 @@ def hero_stats(account_ids, days=30,
 def hero_stats_from_history(account_id, days=30, match_mode_ids=None,
                             report_modes=True):
     """
-    Fallback: aggregate the player's own match history locally.
-    Uses player_match_outcome (1 = win, 2 = loss), which correctly
-    excludes abandoned and unscored games.
-
-    WARNING: match-history returns EVERY mode, including custom and bot
-    games, and reports match_mode as an integer rather than a name. The
-    integer meanings are not documented, so this does not filter by mode
-    unless you pass match_mode_ids yourself. With report_modes=True it
-    prints which values it saw, so you can work out the mapping by
-    comparing against a known match.
+    Fallback: aggregate the player's own match history locally. Uses
+    player_match_outcome (1 = win, 2 = loss), which correctly excludes
+    abandoned and unscored games.
     """
     since = int(time.time()) - days * 86400
     history = get_json(f"/v1/players/{account_id}/match-history")
@@ -254,19 +219,7 @@ def hero_stats_from_history(account_id, days=30, match_mode_ids=None,
 def build_report(account_ids, days=DEFAULT_DAYS, top=5, use_history=False,
                  match_mode=DEFAULT_MATCH_MODE, game_mode=DEFAULT_GAME_MODE,
                  labels=None):
-    """
-    The whole thing, as DATA:
-
-        [{'account_id': 880934744, 'rank_label': 'Phantom 5', 'rank': 9,
-          'subrank': 5, 'total_matches': 65,
-          'heroes': [{'hero': 'Bebop', 'hero_id': 15, 'matches': 42,
-                      'wins': 25, 'win_rate': 59.5}, ...]}, ...]
-
-    `labels` optionally maps account_id -> {"ign", "team", "region"}, so a
-    known roster name can sit alongside whatever Steam persona is set today.
-
-    Printing is main.py's job.
-    """
+    """The whole thing, as DATA:"""
     labels = labels or {}
     names = hero_names()
     profiles = steam_profiles(account_ids)
@@ -344,24 +297,7 @@ def flatten(players):
 
 
 def hero_totals(players, normalize=True, min_games=1):
-    """
-    Hero usage pooled across everyone in the report.
-
-    Raw totals let one high-volume player dominate: someone with 40 games
-    contributes five times what a player with 8 does. `pick_share` fixes
-    that by asking each player what FRACTION of their own games were on a
-    hero, then averaging those fractions - every player gets one equal
-    vote regardless of how much they played.
-
-    -> [{'hero', 'players', 'matches', 'wins', 'win_rate',
-         'pick_share', 'avg_win_rate'}]
-
-    win_rate      pooled, weighted by games (the raw view)
-    avg_win_rate  mean of each player's own win rate (the equal-weight view)
-    pick_share    mean share of a player's games spent on this hero, %
-    min_games     ignore a player's contribution to a hero below this many
-                  games, which keeps 1-game 0%/100% noise out of averages
-    """
+    """Hero usage pooled across everyone in the report."""
     pool, shares, rates = {}, {}, {}
     contributing = 0
 
@@ -406,16 +342,6 @@ def hero_totals(players, normalize=True, min_games=1):
     return sorted(out, key=lambda r: -r[key])
 
 
-# =====================================================================
-# Team games: matches where a roster actually played TOGETHER
-# =====================================================================
-#
-# /v1/players/hero-stats returns a `matches` list of match ids alongside
-# each hero row. Collect those per player, count how many roster members
-# appear in each match id, and keep only the ids that several of them
-# share. Those are the games the team played together, as opposed to pugs
-# and inhouses with strangers.
-
 def custom_match_ids(account_ids, days=DEFAULT_DAYS, match_mode=CUSTOMS_ONLY):
     """-> {account_id: set(match_id)} for the window."""
     stats = hero_stats(account_ids, days, match_mode=match_mode)
@@ -427,8 +353,8 @@ def custom_match_ids(account_ids, days=DEFAULT_DAYS, match_mode=CUSTOMS_ONLY):
 
 def shared_match_ids(by_player, min_players=4):
     """
-    -> (set of match ids with at least min_players roster members,
-        Counter of match_id -> how many roster members were in it)
+    -> (set of match ids with at least min_players roster members, Counter of
+    match_id -> how many roster members were in it)
     """
     counts = Counter()
     for ids in by_player.values():
@@ -440,8 +366,8 @@ def _team_block(members, team_label, region, days, top, min_players,
                 match_mode, include_subs, min_sub_games, by_player, names,
                 labels=None, participants=None):
     """
-    One team's report. `members` are that team's roster ids ONLY, so a pro
-    from another team who stands in here is correctly seen as an outsider.
+    One team's report. `members` are that team's roster ids ONLY, so a pro from
+    another team who stands in here is correctly seen as an outsider.
     """
     from teams import find_player
 
@@ -555,16 +481,7 @@ def _team_block(members, team_label, region, days, top, min_players,
 def build_team_report(account_ids, days=DEFAULT_DAYS, top=5, min_players=4,
                       labels=None, match_mode=CUSTOMS_ONLY, include_subs=False,
                       min_sub_games=1, strict_sides=True):
-    """
-    Matches where a roster played together, computed PER TEAM.
-
-    Running per team matters once more than one team is selected: a pro who
-    stands in for another team must be an outsider relative to THAT team,
-    otherwise their sub games get absorbed into their own team's numbers and
-    no sub is ever reported. It also means one person can legitimately appear
-    twice - once for their own team, once as a stand-in elsewhere - as
-    separate rows rather than one merged player.
-    """
+    """Matches where a roster played together, computed PER TEAM."""
     labels = labels or {}
     names = hero_names()
 
@@ -686,15 +603,6 @@ def build_team_report(account_ids, days=DEFAULT_DAYS, top=5, min_players=4,
     return all_players, meta
 
 
-# =====================================================================
-# Substitutes: who filled in when a roster player was missing
-# =====================================================================
-#
-# A custom lobby has two teams. Every player on the OTHER team is also
-# "not on the roster", so we cannot just call every unknown account a
-# sub. For each match we work out which side most roster members are on,
-# then anyone else on THAT side is a stand-in.
-
 def _walk_dicts(node):
     """Yield every dict nested anywhere inside a JSON structure."""
     if isinstance(node, dict):
@@ -707,13 +615,7 @@ def _walk_dicts(node):
 
 
 def match_participants(match_ids, limit=60, pause=0.05):
-    """
-    -> {match_id: {account_id: {"hero_id": int|None, "team": int|None}}}
-
-    Reads /v1/matches/{id}/metadata. The extractor walks the JSON looking
-    for any object carrying an account_id, so it survives changes to the
-    surrounding shape.
-    """
+    """-> {match_id: {account_id: {"hero_id": int|None, "team": int|None}}}"""
     ids = list(match_ids)[:limit]
     if len(match_ids) > limit:
         print(f"  (only inspecting the first {limit} of {len(match_ids)} matches)")
@@ -742,8 +644,8 @@ def match_participants(match_ids, limit=60, pause=0.05):
 
 def find_subs(participants, roster_ids, min_games=1):
     """
-    Non-roster players who appeared ON THE ROSTER'S SIDE.
-    -> {account_id: {"games": n, "with": set(match_ids)}}
+    Non-roster players who appeared ON THE ROSTER'S SIDE. -> {account_id:
+    {"games": n, "with": set(match_ids)}}
     """
     roster_ids = set(roster_ids)
     found = {}
@@ -789,16 +691,7 @@ def _find_scalar(node, *names):
 
 def match_compositions(match_ids, roster_ids=(), labels=None, limit=60,
                        name_lookup=True):
-    """
-    Full lineups for a set of matches.
-
-    -> [{'match_id', 'start_time', 'duration_s', 'winner', 'our_side',
-         'sides': {0: [player...], 1: [player...]}}]
-    where player = {'account_id','name','hero','hero_id','is_roster','won'}
-
-    Outcome comes from the match history of whichever roster player was in
-    the game, which is more dependable than guessing at a winner field.
-    """
+    """Full lineups for a set of matches."""
     from teams import find_player
 
     labels = labels or {}
@@ -901,19 +794,7 @@ def match_compositions(match_ids, roster_ids=(), labels=None, limit=60,
 
 def composition_counts(compositions, roster_ids=(), by_team=False,
                        team=None):
-    """
-    How often each hero appears on a roster side, and how it did.
-
-    Every side holding roster players is counted, not just one -- in a
-    pro-vs-pro scrim both lineups are ours, and counting a single side would
-    drop half the picks and skew the win rate toward whichever side was
-    listed first.
-
-    by_team   one row per (team, hero) instead of pooling them
-    team      count only this team's side
-
-    -> [{'hero','team','games','wins','win_rate'}] sorted by games.
-    """
+    """How often each hero appears on a roster side, and how it did."""
     tally = {}
     for m in compositions:
         sides = m.get("roster_sides")
@@ -959,18 +840,6 @@ def mirror_matches(compositions):
 # --------------------------------------------------------------- items
 
 ITEMS_FILE = "items.json"
-
-# Field names below are taken from the API's own OpenAPI schemas:
-#   ItemStats      item_id bucket wins losses matches players
-#                  avg_buy_time_s avg_sell_time_s
-#                  avg_buy_time_relative avg_sell_time_relative
-#   ItemFlowNode   column item_id wins losses matches players
-#                  adjusted_win_rate avg_net_worth_at_buy
-#   ItemFlowEdge   from_column from_item_id to_item_id wins losses matches
-#   ItemFlowStats  nodes edges summary baseline reached_per_column
-#   AnalyticsAbilityOrderStats  abilities[] wins losses matches players
-# _pick() still tries a few aliases so a rename upstream degrades instead
-# of crashing.
 
 PHASE_KEYS = ("column", "phase", "phase_index", "stage")
 ITEM_KEYS = ("item_id", "id", "upgrade_id", "ability_id")
@@ -1052,19 +921,7 @@ def _window(days, match_mode, min_matches, account_ids=(), hero_id=None,
 def buy_order(account_ids=(), hero_id=None, days=DEFAULT_DAYS,
               match_mode=CUSTOMS_ONLY, min_matches=1, refresh=False,
               names=None, bucket=None):
-    """
-    What gets bought, in the order it gets bought.
-
-    Reads /v1/analytics/item-stats, which carries `avg_buy_time_s` per item,
-    so sorting by it gives a real timeline rather than a bucket.
-
-    bucket groups the rows instead of pooling them -- "hero" is the useful
-    one here, since it splits a player's items by the hero they were on
-    without needing a request per hero.
-
-    -> [{'item','item_id','bucket','hero','buys','players','avg_buy_s',
-         'buy_time','buy_pct','wins','win_rate','avg_sell_s'}]
-    """
+    """What gets bought, in the order it gets bought."""
     params = _window(days, match_mode, min_matches, account_ids, hero_id)
     if bucket:
         params["bucket"] = bucket
@@ -1129,8 +986,8 @@ def buy_order_by_player(account_ids, labels=None, hero_id=None,
                         min_matches=1, pause=ANALYTICS_PAUSE, refresh=False,
                         bucket=None):
     """
-    buy_order() computed one player at a time.
-    -> the same rows, each carrying 'player' and 'account_id'.
+    buy_order() computed one player at a time. -> the same rows, each carrying
+    'player' and 'account_id'.
     """
     labels = labels or {}
     try:
@@ -1175,9 +1032,9 @@ def phase_label(column, phase_interval_s=600):
 
 def flow_rows(raw, names=None, phase_interval_s=600):
     """
-    item-flow nodes as rows.
-    -> [{'phase','window','item','item_id','buys','players','pick_rate',
-         'win_rate','adj_win_rate','avg_net_worth_at_buy'}]
+    item-flow nodes as rows. ->
+    [{'phase','window','item','item_id','buys','players','pick_rate',
+    'win_rate','adj_win_rate','avg_net_worth_at_buy'}]
     """
     if names is None:
         try:
@@ -1223,8 +1080,8 @@ def flow_rows(raw, names=None, phase_interval_s=600):
 
 def flow_edges(raw, names=None, min_matches=1):
     """
-    Which item tends to follow which.
-    -> [{'from','to','from_phase','matches','win_rate'}] most common first.
+    Which item tends to follow which. ->
+    [{'from','to','from_phase','matches','win_rate'}] most common first.
     """
     if names is None:
         try:
@@ -1261,8 +1118,8 @@ def flow_edges(raw, names=None, min_matches=1):
 def ability_order(hero_id, account_ids=(), days=DEFAULT_DAYS,
                   match_mode=CUSTOMS_ONLY, min_matches=1, refresh=False):
     """
-    Ability-point order for one hero. hero_id is required by the endpoint.
-    -> raw response; ability_rows() flattens it.
+    Ability-point order for one hero. hero_id is required by the endpoint. ->
+    raw response; ability_rows() flattens it.
     """
     if hero_id is None:
         raise ValueError("ability_order needs a hero_id")
@@ -1271,12 +1128,6 @@ def ability_order(hero_id, account_ids=(), days=DEFAULT_DAYS,
                               hero_id))
 
 
-# Hero assets map a slot name to an ability's class_name; the item assets map
-# that class_name to its id. Chain them and an ability id becomes the 1/2/3/4
-# a player actually presses. Slot names come from the API's own enum
-# (HashMap_HeroItemType_String): Signature1..Signature4 are the four upgradable
-# abilities; innates, mantle, jump, slide and zipline share the same map and
-# have no number.
 SIGNATURE_SLOTS = ("Signature1", "Signature2", "Signature3", "Signature4")
 
 ABILITY_STYLES = ("Names", "Numbers", "Both")
@@ -1298,19 +1149,7 @@ def _norm_slot(key):
 
 
 def ability_slots(hero_id, refresh=False):
-    """
-    {ability_id: 1|2|3|4} for one hero.
-
-    The hero asset's `items` map is keyed by slot name. The API serializes
-    those keys as snake_case (`signature1`) even though the schema enum
-    spells them `Signature1`, so keys are compared with punctuation and case
-    stripped -- either spelling resolves.
-
-    Values are normally an ability's class_name, but an id is accepted too.
-
-    Empty when the hero is unknown or the assets carry no slot names, and
-    callers then fall back to ability names.
-    """
+    """{ability_id: 1|2|3|4} for one hero."""
     hero = next((h for h in _walk_dicts(heroes(refresh))
                  if h.get("id") == hero_id and isinstance(h.get("items"), dict)),
                 None)
@@ -1335,16 +1174,7 @@ def ability_slots(hero_id, refresh=False):
 
 
 def format_order(ability_ids, names=None, slots=None, style="Names"):
-    """
-    One upgrade order, rendered.
-
-        Names    Bomb > Hook > Bomb > Uppercut
-        Numbers  1 > 2 > 1 > 3
-        Both     1 Bomb > 2 Hook > 1 Bomb > 3 Uppercut
-
-    An id with no signature slot (an innate, say) keeps its name in every
-    style, so nothing silently disappears.
-    """
+    """One upgrade order, rendered."""
     names, slots = names or {}, slots or {}
     parts = []
     for a in ability_ids:
@@ -1363,11 +1193,6 @@ def ability_rows(raw, names=None, top=25, hero_id=None, style="Names",
     """
     AnalyticsAbilityOrderStats carries `abilities` -- the upgrade order as a
     list of ability ids. One row per distinct order.
-
-    style is one of ABILITY_STYLES. Numbers need hero_id, since a slot number
-    only means anything relative to one hero.
-
-    -> [{'order','ability_ids','matches','players','win_rate'}]
     """
     if names is None:
         try:
@@ -1409,13 +1234,6 @@ def ability_rows(raw, names=None, top=25, hero_id=None, style="Names",
 
 # ---- per-match builds, read out of match metadata
 
-# /v1/matches/{id}/metadata returns Valve's CMsgMatchMetaDataContents parsed
-# to JSON. It is untyped in the API's OpenAPI spec, so the exact field names
-# are discovered rather than assumed: a player is any dict carrying a positive
-# account_id, and a purchase list is any list of dicts carrying both an item
-# id and a timestamp. metadata_report() prints what was actually found, for
-# when a blob does not match.
-
 ITEM_TIME_KEYS = ("game_time_s", "game_time", "time_s", "purchase_time_s",
                   "bought_at_s", "buy_time_s")
 SOLD_TIME_KEYS = ("sold_time_s", "sold_time", "sell_time_s")
@@ -1424,12 +1242,7 @@ WINNER_KEYS = ("winning_team", "match_winner", "winner", "match_result")
 
 
 def all_ability_ids(refresh=False):
-    """
-    Every id that is a hero ability rather than a shop item.
-
-    Ability points are recorded as purchases too, so this is what separates
-    "bought Extra Health" from "put a point in Hook".
-    """
+    """Every id that is a hero ability rather than a shop item."""
     by_class = _class_to_id(refresh)
     out = set()
     for hero in _walk_dicts(heroes(refresh)):
@@ -1450,13 +1263,7 @@ STRICT_ITEM_KEYS = ("item_id", "upgrade_id", "ability_id")
 
 
 def _item_entries(player):
-    """
-    The list of dicts inside a player node that looks like purchases.
-
-    Tried strictly first (entries naming item_id/upgrade_id/ability_id), then
-    loosely (a bare `id`), so a stats timeline never wins on length alone.
-    -> list of dicts, or [] when the blob has none.
-    """
+    """The list of dicts inside a player node that looks like purchases."""
     for keys in (STRICT_ITEM_KEYS, ITEM_KEYS):
         best = []
         for value in player.values():
@@ -1474,29 +1281,14 @@ def _item_entries(player):
 
 
 def _match_winner(md):
-    """
-    The winning side as an int, whatever the blob calls it.
-
-    Values arrive as strings ("Team1"), so everything is normalised before
-    being returned; a raw comparison against a player's side would never
-    match.
-    """
+    """The winning side as an int, whatever the blob calls it."""
     return winning_side(md)
 
 
 def match_builds(match_ids, account_ids=(), labels=None, limit=60,
                  pause=0.05, names=None, hero_lookup=None,
                  ability_ids=None):
-    """
-    What each player actually bought, per match, straight from metadata.
-
-    Finished matches are cached permanently, so any match already pulled for
-    the Matches tab costs nothing to read again.
-
-    -> [{'match_id','account_id','player','hero','hero_id','kind','item',
-         'item_id','bought_s','buy_time','sold_s','won'}]
-       sorted by match, then player, then purchase time.
-    """
+    """What each player actually bought, per match, straight from metadata."""
     labels = labels or {}
     wanted = {int(a) for a in account_ids} if account_ids else None
     if names is None:
@@ -1569,11 +1361,8 @@ def match_builds(match_ids, account_ids=(), labels=None, limit=60,
 
 def build_summary(rows, kind="item"):
     """
-    Per player and item across the matches read: how often, how early, how
-    it went. The per-match answer to what buy_order() asks the API.
-
-    -> [{'player','item','kind','buys','matches','avg_buy_s','buy_time',
-         'wins','win_rate'}] sorted per player by average buy time.
+    Per player and item across the matches read: how often, how early, how it
+    went. The per-match answer to what buy_order() asks the API.
     """
     tally = {}
     for r in rows:
@@ -1623,9 +1412,8 @@ def match_build_order(rows, match_id, account_id=None, kind="item"):
 
 def metadata_report(match_id):
     """
-    What a metadata blob actually contains, for when extraction finds
-    nothing. Returns a small dict rather than printing, so both front ends
-    can show it.
+    What a metadata blob actually contains, for when extraction finds nothing.
+    Returns a small dict rather than printing, so both front ends can show it.
     """
     md = get_json(f"/v1/matches/{match_id}/metadata", disable_steam="true")
     players = [d for d in _walk_dicts(md)
@@ -1656,13 +1444,6 @@ def typical_build(account_id, hero_id, days=DEFAULT_DAYS,
     """
     One player's normal build on one hero: the items they buy in at least
     `core_share` percent of their games, in the order they buy them.
-
-    One request. The denominator is the largest per-item match count in the
-    response -- an item bought in nearly every game -- since item-stats does
-    not report how many games the player played.
-
-    -> {'account_id','hero_id','games','core': [...], 'situational': [...]}
-       where each entry is a buy_order row plus 'share'.
     """
     rows = buy_order([account_id], hero_id=hero_id, days=days,
                      match_mode=match_mode, min_matches=min_matches,
@@ -1710,10 +1491,8 @@ def typical_builds(account_ids, hero_id, labels=None, days=DEFAULT_DAYS,
 def top_heroes_for(account_id, days=DEFAULT_DAYS, match_mode=CUSTOMS_ONLY,
                    limit=8):
     """
-    Which heroes this player actually plays, most games first. Used to offer
-    a sensible hero list instead of all of them.
-
-    -> [{'hero_id','hero','matches','wins','win_rate'}]
+    Which heroes this player actually plays, most games first. Used to offer a
+    sensible hero list instead of all of them.
     """
     try:
         lookup = hero_names()
@@ -1754,8 +1533,6 @@ def bulk_match_metadata(account_ids=(), days=DEFAULT_DAYS,
     /v1/matches/metadata -- up to 10,000 matches in ONE request, filtered by
     the players in them. Ten requests a minute, against three an hour for the
     per-match endpoint when it falls through to Steam.
-
-    -> the parsed array. bulk_build_rows() turns it into purchase rows.
     """
     params = {
         "include_info": "true",
@@ -1842,8 +1619,8 @@ def _match_rows(match, account_ids=None, labels=None, names=None,
 def bulk_build_rows(raw, account_ids=(), labels=None, names=None,
                     hero_lookup=None, ability_ids=None):
     """
-    Purchase rows from a bulk metadata response. Same shape as
-    match_builds(), so everything downstream is unchanged.
+    Purchase rows from a bulk metadata response. Same shape as match_builds(),
+    so everything downstream is unchanged.
     """
     if names is None:
         try:
@@ -1886,12 +1663,7 @@ def match_builds_bulk(account_ids=(), labels=None, days=DEFAULT_DAYS,
 
 
 def hit_limit(raw, limit):
-    """
-    True when a bulk response came back exactly full.
-
-    Results are ordered newest-first, so a full response means older matches
-    were cut off -- worth saying rather than quietly analysing a subset.
-    """
+    """True when a bulk response came back exactly full."""
     n = len(raw) if isinstance(raw, list) else 0
     return bool(limit) and n >= int(limit)
 
@@ -1935,8 +1707,8 @@ def bulk_participants(match_ids, account_ids=(), days=None,
                       game_mode=DEFAULT_GAME_MODE):
     """
     {match_id: {account_id: {'hero_id','team'}}} for many matches in ONE
-    request, via the bulk metadata endpoint. Falls back to {} if it fails,
-    and callers then use the lobby-level heuristic.
+    request, via the bulk metadata endpoint. Falls back to {} if it fails, and
+    callers then use the lobby-level heuristic.
     """
     ids = list(match_ids)
     if not ids:
@@ -1972,10 +1744,6 @@ def bulk_participants(match_ids, account_ids=(), days=None,
     return out
 
 
-# The API reports sides and outcomes as STRINGS -- player `team` is "Team0" /
-# "Team1" and `winning_team` is "Team1", not 0 and 1. Everything below
-# normalises to ints before comparing; comparing the raw values silently
-# fails and every win rate comes out blank.
 SIDE_RE = re.compile(r"^\s*team[_\s-]*(\d+)\s*$", re.I)
 PLAYER_OUTCOME_KEYS = ("player_match_outcome", "match_outcome", "outcome")
 
@@ -1996,12 +1764,7 @@ def norm_side(value):
 
 
 def player_won(player):
-    """
-    A player's own result, which beats reconciling sides against a winner.
-
-    Accepts the numeric convention (1 win, 2 loss) and the string one
-    ("Win" / "Loss"). -> True, False, or None when it cannot be told.
-    """
+    """A player's own result, which beats reconciling sides against a winner."""
     for key in PLAYER_OUTCOME_KEYS:
         v = player.get(key)
         if isinstance(v, bool):
@@ -2021,11 +1784,7 @@ def player_won(player):
 
 
 def winning_side(match):
-    """
-    Which side (normalised) won, preferring the players' own outcomes.
-
-    -> int side, or None.
-    """
+    """Which side (normalised) won, preferring the players' own outcomes."""
     for p in _walk_dicts(match):
         if not isinstance(p.get("account_id"), int) or p["account_id"] <= 0:
             continue
@@ -2058,13 +1817,6 @@ def winner_offset(lineups):
     """
     Work out, across every match at once, how the reported winner value lines
     up with the side keys.
-
-    One match cannot settle it -- a winner of 1 against sides 0/1 could be a
-    direct hit or a value shifted by one. The whole set can: if no reported
-    winner is ever a valid side but every one of them is after a shift, the
-    source is using the other convention.
-
-    -> 0, -1, +1, or None when it cannot be told.
     """
     winners, sides = set(), set()
     for m in lineups:
@@ -2083,15 +1835,7 @@ def winner_offset(lineups):
 
 
 def resolve_winner(winner, side_keys):
-    """
-    Map a reported winning-team value onto the side keys actually present.
-
-    The blob does not always number the winner the way it numbers players:
-    sides can be 0/1 while `winning_team` is 1/2. Comparing them directly
-    then makes one side never match, so every game reads as a loss and the
-    win rate pins to 0%. Anything that cannot be resolved returns None, so
-    the rate shows as unknown instead of as zero.
-    """
+    """Map a reported winning-team value onto the side keys actually present."""
     if winner is None:
         return None
     keys = [k for k in side_keys if isinstance(k, int)]
@@ -2107,14 +1851,7 @@ def resolve_winner(winner, side_keys):
 
 
 def side_label(teams, joiner="/"):
-    """
-    Name a side from a Counter of team -> members.
-
-    A side is not always one team: half Melee creeps and half Buff Enjoyers
-    is a real thing in scrims. When no single team has a plurality, every
-    team tied at the top is named, joined by `joiner`, rather than one being
-    picked arbitrarily.
-    """
+    """Name a side from a Counter of team -> members."""
     if not teams:
         return ""
     top = max(teams.values())
@@ -2123,13 +1860,8 @@ def side_label(teams, joiner="/"):
 
 def same_side_counts(participants, members, labels=None):
     """
-    For each match, the largest group of `members` that shared ONE side,
-    and how that side breaks down by team.
-
-    Counting a whole lobby instead treats two players on each side as a
-    four-stack, which is the opposite of a team game.
-
-    -> {match_id: {'count': n, 'side': side, 'teams': Counter}}
+    For each match, the largest group of `members` that shared ONE side, and
+    how that side breaks down by team.
     """
     members = set(members)
     labels = labels or {}
@@ -2149,8 +1881,8 @@ def same_side_counts(participants, members, labels=None):
 
 def same_side_match_ids(participants, members, min_players=4, labels=None):
     """
-    Matches where at least `min_players` of `members` were on the same side.
-    -> (set of match ids, {match_id: count}, {match_id: side_label})
+    Matches where at least `min_players` of `members` were on the same side. ->
+    (set of match ids, {match_id: count}, {match_id: side_label})
     """
     counts, names = {}, {}
     keep = set()
@@ -2168,12 +1900,7 @@ def bulk_lineups(account_ids=(), days=DEFAULT_DAYS, match_mode=CUSTOMS_ONLY,
                  limit=1000, match_ids=(), labels=None, names=None,
                  refresh=False, game_mode=DEFAULT_GAME_MODE,
                  min_average_badge=None):
-    """
-    Both lineups of each match, with the winner.
-
-    -> [{'match_id','start_time','winner','sides': {side: [
-           {'account_id','hero_id','hero','team','is_roster'}]}}]
-    """
+    """Both lineups of each match, with the winner."""
     labels = labels or {}
     if names is None:
         try:
@@ -2233,14 +1960,7 @@ def _side_team(group):
 
 def hero_combos(lineups, size=3, team=None, roster_only=True, min_games=2,
                 top=40):
-    """
-    Heroes that show up together on the same side.
-
-    size      2 for pairs, 3 for trios, and so on
-    team      only sides belonging to this team (accepts a mixed "A/B" label)
-    -> [{'heroes','team','games','wins','win_rate','share'}]
-       share is out of that team's games in the set.
-    """
+    """Heroes that show up together on the same side."""
     from itertools import combinations
 
     shift = winner_offset(lineups)
@@ -2285,20 +2005,8 @@ def hero_combos(lineups, size=3, team=None, roster_only=True, min_games=2,
 def hero_matchups(lineups, min_games=2, team=None, roster_only=False,
                   top=60, alpha=0.05):
     """
-    What shows up on the OTHER side when a hero is picked -- measured
-    against what pick rates alone would produce.
-
-    Deadlock has no draft: picks are blind and simultaneous outside the
-    pre-game swap window, so raw co-occurrence is mostly arithmetic. If
-    Abrams appears on 30% of sides, he lands opposite any hero about 30% of
-    the time whether or not anyone is answering anything. The number that
-    carries information is the EXCESS over that baseline.
-
-    -> [{'hero','answer','games','picks','answer_rate','expected_rate',
-         'excess','p','q','significant','wins','win_rate'}]
-       answer_rate    share of `hero`'s sides that faced `answer`
-       expected_rate  `answer`'s own rate of appearing on a side
-       excess         answer_rate - expected_rate; ~0 means chance
+    What shows up on the OTHER side when a hero is picked -- measured against
+    what pick rates alone would produce.
     """
     shift = winner_offset(lineups)
     picks = Counter()          # sides on which each hero appeared
@@ -2404,8 +2112,8 @@ def ranks(refresh=False):
 
 def rank_tiers(refresh=False):
     """
-    {tier: name}, from the assets when reachable and from the hard-coded
-    ladder otherwise, so a picker still works offline.
+    {tier: name}, from the assets when reachable and from the hard-coded ladder
+    otherwise, so a picker still works offline.
     """
     out = {}
     try:
@@ -2422,8 +2130,8 @@ def rank_tiers(refresh=False):
 
 def badge_for(tier, subrank=1):
     """
-    The API's `average_badge` encoding: tier in the leading digits, subrank
-    in the last. Phantom (tier 9) subrank 3 -> 93.
+    The API's `average_badge` encoding: tier in the leading digits, subrank in
+    the last. Phantom (tier 9) subrank 3 -> 93.
     """
     if tier is None:
         return None
@@ -2448,16 +2156,7 @@ def rank_choices(refresh=False):
 
 
 def hero_swaps(lineups, min_games=3, top=40):
-    """
-    The pre-game swap window -- the only reactive mechanic in the game.
-
-    `pregame_hero_id` is what a player locked before the window; when it
-    differs from `hero_id` they changed their mind after seeing the lobby.
-    Unlike raw co-occurrence, this IS a response, so it is worth reading as
-    one.
-
-    -> ({'from','to','count','share'} rows, summary dict)
-    """
+    """The pre-game swap window -- the only reactive mechanic in the game."""
     moves = Counter()
     swapped_from = Counter()
     total_players = swaps_seen = known = 0
@@ -2519,16 +2218,7 @@ def swap_eligible(lineups, modes=SWAP_MODES):
 
 
 def hero_strength(lineups, modes=None):
-    """
-    How each hero actually does, from the same lineups.
-
-    Needed because dropping a hero has two very different motives. Denying a
-    strong hero costs you something and hurts the enemy. Dropping a weak one
-    is just refusing to play a bad hero -- nobody needs to deny what nobody
-    wants. Without this, the two are indistinguishable.
-
-    -> {hero: {'games','wins','win_rate','pick_rate'}} plus a '_mean' entry
-    """
+    """How each hero actually does, from the same lineups."""
     if modes:
         lineups, _ = swap_eligible(lineups, modes)
     shift = winner_offset(lineups)
@@ -2566,41 +2256,7 @@ def hero_strength(lineups, modes=None):
 
 def soft_bans(lineups, min_locks=10, alpha=0.05, modes=SWAP_MODES,
               triggers=None, strength=None, weak_margin=2.0):
-    """
-    Heroes that get ASSIGNED and then dropped during the face-off phase.
-
-    The starting hero is not a pick. The matchmaker assigns it from the
-    priority list a player submitted on the roster screen -- purple for
-    mains, gold for backups, a checkmark for "fine, if you must", with at
-    least three required. So the dominant meaning of a drop is simply that
-    somebody was handed a hero further down their own list.
-
-    That makes drop rate a revealed-preference measure -- how unwanted a
-    hero is once you are given it -- and NOT a ban list. Deliberately
-    denying a hero is possible but awkward: you cannot choose to lock the
-    hero you want to deny, you have to be assigned it, and it costs your
-    only swap. So a soft ban is a rare subset, and this only says so when
-    the hero is strong enough to be worth the trouble.
-
-    The rules matter here. Swapping off frees the hero on the server
-    immediately, so a drop is not a hard ban -- but the enemy only ever sees
-    the composition you LOADED IN with, never your swap. So a denial works
-    through fog of war: the enemy does not know the hero came free.
-    Teammates do see swaps, so they can take it.
-
-    That gives a falsifiable prediction, which the last three columns test:
-    a working denial should leave the hero played by nobody, occasionally
-    picked up by a teammate, and almost never by an enemy.
-
-    Because each player may swap only once, a drop also costs the swapper
-    their only change.
-
-    Destination scatter is weak evidence on its own here: you may only swap
-    to a hero that is unlocked AND not already taken, so where anyone lands
-    depends mostly on what is left.
-
-    -> (rows, summary)
-    """
+    """Heroes that get ASSIGNED and then dropped during the face-off phase."""
     lineups, skipped = swap_eligible(lineups, modes)
     if strength is None:
         strength = hero_strength(lineups)
@@ -2684,15 +2340,6 @@ def soft_bans(lineups, min_locks=10, alpha=0.05, modes=SWAP_MODES,
 
     _bh(rows, alpha)
 
-    # A drop explained by a specific enemy hero is a reaction, not a ban --
-    # and the stuck-rate cannot tell them apart, since a dropped hero goes
-    # unplayed either way. So counter-swap findings take precedence.
-    # A significant trigger is not enough. Heroes are unique match-wide, so
-    # taking one changes what else is available and comps end up correlated
-    # for reasons that have nothing to do with countering. The test that
-    # matters: WITHOUT the trigger present, does the drop rate fall back to
-    # normal? If it stays elevated, the hero is being dropped regardless and
-    # the trigger is a passenger.
     by_hero = {}
     for t in (triggers or []):
         if not (t.get("significant") and t.get("excess", 0) > 0):
@@ -2776,20 +2423,7 @@ def soft_bans(lineups, min_locks=10, alpha=0.05, modes=SWAP_MODES,
 
 
 def counter_swaps(lineups, min_locks=20, alpha=0.05, modes=SWAP_MODES):
-    """
-    Drops that depend on what the ENEMY loaded in with.
-
-    A denial is unconditional -- the hero goes regardless of the opposition.
-    A counter-swap spikes only against particular heroes.
-
-    The conditioning has to be on the enemy's PRE-GAME composition, since
-    that is all a player can see: enemy swaps are hidden, and only their
-    loading-in lineup is visible. Conditioning on their final heroes would
-    be conditioning on information nobody had.
-
-    -> [{'hero','trigger','drops_when_seen','locks_when_seen','rate_seen',
-         'rate_unseen','excess','p','q','significant'}]
-    """
+    """Drops that depend on what the ENEMY loaded in with."""
     lineups, _ = swap_eligible(lineups, modes)
 
     seen_locks, seen_drops = Counter(), Counter()
@@ -2853,13 +2487,8 @@ def counter_swaps(lineups, min_locks=20, alpha=0.05, modes=SWAP_MODES):
 
 def strength_from_baselines(baselines, names=None):
     """
-    Turn id-keyed hero stats from /v1/analytics/hero-stats into the
-    name-keyed shape the drop analysis wants.
-
-    Worth doing because the classification hinges on whether a hero is above
-    or below average, and a win rate derived from a couple of thousand
-    sampled matches is noisy once split across every hero. The analytics
-    endpoint aggregates far more games at the same rank.
+    Turn id-keyed hero stats from /v1/analytics/hero-stats into the name-keyed
+    shape the drop analysis wants.
     """
     names = names or {}
     out = {}
@@ -2880,14 +2509,9 @@ def strength_from_baselines(baselines, names=None):
 def drop_report(lineups, min_locks=20, alpha=0.05, modes=SWAP_MODES,
                 strength=None):
     """
-    Both halves reconciled: which heroes get dropped, and whether each drop
-    is unconditional (a denial) or triggered by what the enemy loaded in
-    with (a reaction).
-
-    `strength` supplies hero win rates; pass strength_from_baselines() to use
-    the same rank's full statistics rather than the sample's own. Left out,
-    it is derived from the lineups.
-    -> (rows, summary, triggers)
+    Both halves reconciled: which heroes get dropped, and whether each drop is
+    unconditional (a denial) or triggered by what the enemy loaded in with (a
+    reaction).
     """
     triggers = counter_swaps(lineups, min_locks=min_locks, alpha=alpha,
                              modes=modes)

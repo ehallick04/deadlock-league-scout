@@ -22,3 +22,4 @@ pages/
 
 # credentials for the scouting server: never committed
 .streamlit/secrets.toml
+CLAUDE.md

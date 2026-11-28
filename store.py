@@ -1,21 +1,4 @@
-"""
-store.py — a local SQLite copy of the matches you care about.
-
-The API is a shared, rate-limited, free service. Nothing here tries to mirror
-all of it; that is millions of matches and would be both impossible under the
-rate limits and rude. What this does mirror is your slice: the matches your
-roster actually played, pulled through the bulk endpoint (up to 10,000
-matches per request) and written to one file you can query instantly, offline,
-as often as you like.
-
-    python store.py sync              sync the pinned pro rosters
-    python store.py sync 880934744 1170456491
-    python store.py status
-    python store.py assets            refresh the hero/item name tables
-
-Everything downstream reads rows in the same shape match_builds() returns, so
-the app and the menu do not care where they came from.
-"""
+"""store.py - a local SQLite copy of the matches you care about."""
 
 import json
 import os
@@ -110,14 +93,7 @@ def sync_assets(conn, refresh=False):
 def sync(account_ids, days=DEFAULT_DAYS, match_mode=CUSTOMS_ONLY, limit=1000,
          conn=None, incremental=True, refresh=False,
          game_mode=DEFAULT_GAME_MODE):
-    """
-    Pull matches for these players and write them in.
-
-    incremental starts from the highest match_id already stored, so a second
-    sync only asks for what is new.
-
-    -> {'matches','players','purchases','new_matches','watermark'}
-    """
+    """Pull matches for these players and write them in."""
     close_after = conn is None
     conn = conn or connect()
     try:
@@ -340,7 +316,7 @@ def main(argv):
         for k, v in result.items():
             print(f"  {k:12} {v}")
         if result.get("truncated"):
-            print("  NOTE: the response came back full, newest first — run "
+            print("  NOTE: the response came back full, newest first - run "
                   "sync again to pull the next batch")
         print("\n  now:")
         for k, v in status(conn).items():

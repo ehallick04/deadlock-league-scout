@@ -1,23 +1,4 @@
-"""
-roster_import.py — turn a team portal page into a roster.
-
-Handles pages from the DSE player portal (players.dse.gg), which link each
-player to their statlocker profile AND their Steam profile, and mark them
-core / substitute / point-of-contact. Falls back to a generic link scrape
-for any other site.
-
-GETTING THE PAGE
-    Open the team page in your browser and either
-      - copy it: Ctrl+A, Ctrl+C  (or devtools: right-click <html> -> Copy element)
-        and paste it into the app's "Paste page" box, or
-      - save it: Ctrl+S -> "Webpage, Complete", then point this at the file.
-
-USAGE
-    python roster_import.py page.txt               # a Ctrl+A/Ctrl+C paste
-    python roster_import.py page.html              # a saved page
-    python roster_import.py --bookmarklet          # one-click copy button
-    python roster_import.py page.html --save       # print a teams.py block
-"""
+"""roster_import.py - turn a team portal page into a roster."""
 
 import html as html_mod
 import re
@@ -87,8 +68,8 @@ def team_name_from(html):
 
 def parse_dse_team(html):
     """
-    A DSE team page.
-    -> {'team': str, 'players': [{'account_id','ign','persona','role','url'}]}
+    A DSE team page. -> {'team': str, 'players':
+    [{'account_id','ign','persona','role','url'}]}
     """
     players = []
     for match in DSE_PLAYER.finditer(html):
@@ -134,12 +115,11 @@ def _division_spans(html):
 
 def parse_dse_directory(html):
     """
-    The all-teams directory page.
-    -> [{'team': str, 'team_id': int, 'url': str, 'division': str,
-         'disbanded': bool}]
-    No account IDs live here -- only team names and team IDs. A disbanded
-    team keeps its card, marked `team-card--disbanded`; its own page then
-    lists no players, so in a harvest it looks like a failed fetch.
+    The all-teams directory page. -> [{'team': str, 'team_id': int, 'url': str,
+    'division': str, 'disbanded': bool}] No account IDs live here -- only team
+    names and team IDs. A disbanded team keeps its card, marked `team-card--
+    disbanded`; its own page then lists no players, so in a harvest it looks
+    like a failed fetch.
     """
     spans = _division_spans(html)
 
@@ -224,9 +204,9 @@ def looks_like_markup(text):
 
 def parse_any(html):
     """
-    Work out what kind of page this is.
-    -> {'kind': 'team'|'directory'|'generic', 'team': str, 'players': [...],
-        'teams': [...]}
+    Work out what kind of page this is. -> {'kind':
+    'team'|'directory'|'generic', 'team': str, 'players': [...], 'teams':
+    [...]}
     """
     team = parse_dse_team(html)
     if team["players"]:
@@ -268,11 +248,6 @@ def as_teams_entry(team_name, region, players):
 
 # --------------------------------------------------------------- pasting
 
-# Ctrl+C puts TWO flavours on the clipboard: plain text (no links) and rich
-# text (links intact). Pasting into a plain text box usually yields the rich
-# flavour rendered as markdown - [name](url) - which still carries the ids.
-# So we parse that shape as well as raw HTML.
-
 # One click, if a page ever resists copying: make a bookmark whose URL is this
 # whole line, open the page, click it, then paste.
 BOOKMARKLET = (
@@ -306,11 +281,7 @@ def _clean(text):
 
 
 def parse_pasted(text):
-    """
-    Parse a Ctrl+A / Ctrl+C paste of a team page.
-
-    -> {'team', 'region', 'players': [{'account_id','ign','persona','role'}]}
-    """
+    """Parse a Ctrl+A / Ctrl+C paste of a team page."""
     players, role, team, region = [], "", "", ""
     lines = [ln.strip() for ln in text.splitlines()]
 
@@ -411,7 +382,7 @@ if __name__ == "__main__":
     result = parse_any(page)
 
     if result["kind"] == "directory":
-        print(f"team directory — {len(result['teams'])} teams:\n")
+        print(f"team directory - {len(result['teams'])} teams:\n")
         for t in result["teams"]:
             print(f"  {t['team_id']:<6} {t['team']}")
         sys.exit()
@@ -422,7 +393,7 @@ if __name__ == "__main__":
                  "copy it from devtools (right-click <html> -> Copy element) "
                  "instead of using Ctrl+S.")
 
-    print(f"{result['team'] or 'roster'} — {len(players)} players\n")
+    print(f"{result['team'] or 'roster'} - {len(players)} players\n")
     for p in players:
         print(f"  {p['role'] or '-':<6} {p['ign']:<22} {p['account_id']:<12} "
               f"{p['persona']}")
@@ -437,12 +408,6 @@ if __name__ == "__main__":
 
 
 # --------------------------------------------------------------- bundles
-
-# One saved page per team is 180 downloads. Instead, the harvester below runs
-# in the browser on the directory page, fetches every team page in your own
-# logged-in session, keeps only the roster markup, and downloads it as a
-# single small bundle. Python still does the real parsing, using the same
-# regexes as a single page - the browser only fetches and trims.
 
 BUNDLE_MARK = re.compile(
     r"<!--\s*DSE-TEAM\s*\|\s*(\d+)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*-->",
@@ -487,8 +452,8 @@ HARVESTER = (
 def parse_bundle(html):
     """
     A harvested bundle: many teams' roster markup in one file, separated by
-    <!-- DSE-TEAM | id | name | division --> markers.
-    -> [{'team','team_id','division','players':[...]}]
+    <!-- DSE-TEAM | id | name | division --> markers. ->
+    [{'team','team_id','division','players':[...]}]
     """
     marks = list(BUNDLE_MARK.finditer(html))
     teams = []

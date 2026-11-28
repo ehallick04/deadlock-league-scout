@@ -1,8 +1,4 @@
-"""
-Team standings.
-
-Run from the repo root:  .venv/bin/python -m pytest -q tests
-"""
+"""Team standings."""
 
 import json
 import os
@@ -159,11 +155,6 @@ def test_standings_recover_planted_team_strength():
     Plant a true strength per team as a ladder rung, draw six players around it
     (sd two rungs -- a team mixes Phantoms with an Ascendant or two), and check
     the standings put the teams back in planted order, across 200 leagues.
-
-    Measured while writing this: Kendall tau 0.94 for rung averaging and 0.94
-    for the raw badge mean at this spread (0.97/0.97 at one rung, 0.88/0.88 at
-    four). Rung averaging is there to make the shown rank a real one, not to
-    order better, so the test does not claim it orders better.
     """
     rng = random.Random(7)
     taus = []
@@ -187,8 +178,10 @@ def test_standings_recover_planted_team_strength():
 # ---------------------------------------------------------- the fetch
 
 def test_fetch_reads_the_badge_not_the_tier(monkeypatch):
-    """In /v1/players/rank, `rank` is the tier. Reading it would make every
-    Phantom 3 a 9."""
+    """
+    In /v1/players/rank, `rank` is the tier. Reading it would make every
+    Phantom 3 a 9.
+    """
     calls = []
 
     def get_json(path, refresh=False, **params):
@@ -238,9 +231,11 @@ def test_the_directory_parser_reads_the_disbanded_flag():
 
 
 def test_a_disbanded_teams_empty_page_is_dropped_not_carried_over(tmp_path):
-    """A disbanded team's page lists no players, which looks exactly like a
-    failed fetch. With the directory given, it goes rather than being kept
-    with its old roster."""
+    """
+    A disbanded team's page lists no players, which looks exactly like a failed
+    fetch. With the directory given, it goes rather than being kept with its
+    old roster.
+    """
     import build_rosters as br
 
     (tmp_path / "dir.html").write_text(DIRECTORY)

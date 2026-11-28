@@ -1,17 +1,4 @@
-"""
-objectives_view.py — the objectives report, rendered.
-
-One function serves both call sites: the ladder sample in Meta, and a roster's
-custom games in Pros. They ask different questions of the same tables, and the
-difference in sample size is what shapes the display.
-
-For the ladder there are tens of thousands of matches, so the conditional win
-rates are worth reading. For a roster's tournament customs there are a few
-hundred at best — across five state bands and a dozen objective types that is
-single digits a cell, and a win rate built on nine matches is a number-shaped
-rumour. So the pro view leads with timing, which *is* estimable at that size,
-and shows the win rates only where the count supports them.
-"""
+"""objectives_view.py - the objectives report, rendered."""
 
 import pandas as pd
 import streamlit as st
@@ -89,12 +76,7 @@ def _rates_frame(objectives: dict, min_events: int,
 
 
 def render(payload: dict, *, min_events: int = 30, comparison: bool = False):
-    """
-    Draw the report. `payload` is what the server returned.
-
-    `comparison` switches to the named-population layout: timing against the
-    ladder baseline first, win rates second and only where they are supported.
-    """
+    """Draw the report. `payload` is what the server returned."""
     if comparison:
         return _render_comparison(payload, min_events)
     return _render_population(payload, min_events)
@@ -137,7 +119,7 @@ def _render_population(out: dict, min_events: int):
     if boss.get("kills"):
         steals = boss.get("steals", 0)
         st.markdown(
-            f"**Mid boss** — {boss['kills']:,} kills, {steals:,} stolen "
+            f"**Mid boss** - {boss['kills']:,} kills, {steals:,} stolen "
             f"({100 * steals / boss['kills']:.1f}%). A steal is "
             "`killed_by != claimed_by`, which is the only way it shows up.")
         labels = _labels(out)
@@ -151,7 +133,7 @@ def _render_population(out: dict, min_events: int):
 
     st.caption(
         "“Holds up” means the even-state rate survives Benjamini–Hochberg "
-        "across every objective tested — a dozen objectives across five bands "
+        "across every objective tested - a dozen objectives across five bands "
         "is sixty tests, and three look significant from noise alone. None of "
         "this is causal: objectives arrive bundled with the fight that won "
         "them, and an objective's own soul reward is part of the swing it "
@@ -218,7 +200,7 @@ def _render_comparison(out: dict, min_events: int):
     if boss.get("kills"):
         base = (ladder.get("mid_boss") or {})
         theirs_rate = 100 * boss.get("steals", 0) / boss["kills"]
-        line = (f"**Mid boss** — {boss['kills']:,} kills, "
+        line = (f"**Mid boss** - {boss['kills']:,} kills, "
                 f"{boss.get('steals', 0):,} stolen ({theirs_rate:.1f}%)")
         if base.get("kills"):
             line += (f", against {100 * base.get('steals', 0) / base['kills']:.1f}% "

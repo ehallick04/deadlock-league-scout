@@ -1,48 +1,4 @@
-"""
-team_ranks.py -- every league team's average rank, and standings from it.
-
-    standings()                         # every team, ranked in league and division
-    standings(division="DSL 5 - Div 1")
-    team_strength("Team Lash", badges)  # one team, given a {account_id: badge} map
-
-Two things here are easy to get wrong in a way that still prints a plausible
-table.
-
-**A badge is not a number you can average.** Badge = tier * 10 + subrank, and
-subranks run 1-6, so 76 is Emissary 6 and the next rank up is 81, Oracle 1.
-The mean of 76 and 81 is 78.5 -- a rank that does not exist, so the label on a
-team would be wrong. So badges are turned into ladder rungs (0 = Obscurus 1,
-71 = Eternus 6), averaged there, and turned back to the nearest real rank.
-
-The raw mean also weights a tier as ten subranks when it is six, and can order
-two specific teams wrongly (Oracle 1 + Ritualist 1 against Emissary 6 +
-Ritualist 6: raw means tie at 71, though the second pair is four rungs higher).
-But measured over simulated leagues with planted team strengths, that does not
-make the *standings* more accurate: rung and raw means recover the planted
-order equally well (Kendall tau 0.94 against 0.94 at a two-rung spread within
-teams). The reason to average on rungs is that the number shown is a real rank,
-not that the order is better.
-
-**Unranked is not the bottom rank.** The API reports a player with no ranked
-game as badge 0, and leaves protected accounts out entirely. Counting either as
-Obscurus would drag a team down for a player who simply has not played, so they
-are excluded from the average and counted beside it. A team whose average rests
-on fewer than `min_ranked` players is listed but not placed: one Eternus and
-five unranked accounts is not the best team in the league.
-
-Subs are left out by default: the question is how strong the team that plays
-is. Pass include_subs=True to count the whole roster, or top_n=6 for the best
-six ranked players on it, subs included -- the strongest lineup the team could
-field. Top-n favours deep rosters a little: a nine-player team picks its six
-from nine.
-
-Ranks come from the bulk `/v1/players/rank`, 1,000 accounts a call, so the
-whole league is two calls. In that response `rank` is the *tier* and `badge` is
-the badge; this reads `badge`. Ranks are the badge after each player's latest
-ranked game -- a season reset (5 Nov 2026 22:00 UTC, per
-/v1/assets/ranked-seasons) recalibrates everyone and compresses these averages
-for a while afterwards.
-"""
+"""team_ranks.py -- every league team's average rank, and standings from it."""
 
 from __future__ import annotations
 
@@ -72,8 +28,8 @@ def badge_at(rung):
 
 def fetch_badges(account_ids, refresh=False):
     """
-    {account_id: badge} for every ranked account among these. Unranked
-    (badge 0) and protected (absent) accounts are simply not in the result.
+    {account_id: badge} for every ranked account among these. Unranked (badge
+    0) and protected (absent) accounts are simply not in the result.
     """
     from api import get_json
 
@@ -100,9 +56,9 @@ def _counted(team, include_subs):
 
 def team_strength(name, badges, include_subs=False, teams=None, top_n=None):
     """
-    One team's rank, averaged on the ladder.
-    -> {'team','division','players','ranked','unranked','mean_rung',
-        'mean_badge','median_badge','top_badge','low_badge','stale_since'}
+    One team's rank, averaged on the ladder. ->
+    {'team','division','players','ranked','unranked','mean_rung',
+    'mean_badge','median_badge','top_badge','low_badge','stale_since'}
     `mean_badge` is the nearest real rank to the mean; `mean_rung` is the
     unrounded mean, for sorting and for seeing how close two teams are.
     """
@@ -112,11 +68,6 @@ def team_strength(name, badges, include_subs=False, teams=None, top_n=None):
     counted = _counted(team, include_subs or top_n is not None)
     have = [badges[a] for a in counted if badges.get(a)]
     if top_n is not None:
-        # The best n ranked players, whatever their role. Unranked players can
-        # never be among them, so a team with fewer than n ranked averages
-        # what it has, and min_ranked decides whether that is enough.
-        # `counted` only sizes the "ranked of" column from here: n seats, or
-        # the whole roster if it is smaller.
         have = sorted(have, key=position, reverse=True)[:top_n]
         counted = counted[:top_n]
     rungs = [position(b) for b in have]
@@ -153,10 +104,6 @@ def standings(division=None, include_subs=False, min_ranked=MIN_RANKED,
     Every team's average rank, placed across the league and within its
     division. Teams with fewer than `min_ranked` ranked players are returned
     after the placed ones with no place, rather than ranked on a thin average.
-
-    `division` filters the rows returned; league places are still computed
-    across the whole league, so a Div 1 team's league place means the same
-    thing whether or not you filtered.
     """
     if teams is None:
         from teams import LEAGUE

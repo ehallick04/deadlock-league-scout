@@ -1,9 +1,4 @@
-"""Escape player-controlled text before Streamlit renders it as markdown.
-
-Personanames and team names are chosen by players. Streamlit renders markdown in
-captions, expander labels and metric help, so a name of `[click](http://...)`
-would otherwise render as a link someone else chose.
-"""
+"""Escape player-controlled text before Streamlit renders it as markdown."""
 _MARKDOWN = "\\`*_{}[]()#+-.!|<>$~"
 
 

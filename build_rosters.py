@@ -1,27 +1,4 @@
-"""
-build_rosters.py — turn saved DSE pages into rosters.json.
-
-Two ways to feed it:
-
-  1. A harvested bundle (one file, all teams). On the directory page in your
-     browser, click the harvester bookmarklet (from the app's "Bake in every
-     league team" sidebar panel),
-     save dse_rosters.html, then:
-
-         python build_rosters.py dse_rosters.html
-
-     Add the saved Teams directory page to drop disbanded teams:
-
-         python build_rosters.py dse_rosters.html --directory teams.html
-
-  2. A folder of saved team pages (File > Save Page As on each team page).
-     Drop the directory page in there too and divisions get filled in:
-
-         python build_rosters.py pages/
-
-rosters.json is plain data and is meant to be committed, so teammates and
-the deployed app get the rosters without re-saving anything.
-"""
+"""build_rosters.py - turn saved DSE pages into rosters.json."""
 
 import datetime
 import json
@@ -79,7 +56,7 @@ def from_folder(path):
             for t in listing:
                 divisions[t["team_id"]] = t["division"]
                 divisions[t["team"].lower()] = t["division"]
-            print(f"  {name}: directory — {len(listing)} teams")
+            print(f"  {name}: directory - {len(listing)} teams")
             continue
 
         if not parsed["players"]:
@@ -91,7 +68,7 @@ def from_folder(path):
         # and the division is matched by name against the directory page
         team = parsed["team"] or team_name_from(html) or name
         teams[team] = _entry(team, 0, "", parsed["players"])
-        print(f"  {name}: {team} — {len(parsed['players'])} players")
+        print(f"  {name}: {team} - {len(parsed['players'])} players")
 
     for team, info in teams.items():
         if not info["division"]:
@@ -110,7 +87,7 @@ def build(source):
         else:
             parsed = parse_dse_team(html)
             if not parsed["players"]:
-                raise SystemExit("no rosters in that file — is it a team page?")
+                raise SystemExit("no rosters in that file - is it a team page?")
             teams = {parsed["team"]: _entry(parsed["team"], 0, "",
                                             parsed["players"])}
     return {
@@ -121,17 +98,7 @@ def build(source):
 
 
 def carry_over_empty(data, html, previous):
-    """
-    Keep the last known roster for a team whose harvested page came back empty.
-
-    The harvester fetches each team page in turn, and a fetch that fails leaves
-    the team's marker with nothing after it. from_bundle() drops empty teams, so
-    without this a failed fetch looks exactly like a team leaving the league:
-    on 3 November 2026 two Div 3 teams vanished that way. A carried-over team is
-    marked `stale_since` with the date of the roster it came from, so nothing
-    downstream mistakes it for a fresh read.
-    -> names carried over
-    """
+    """Keep the last known roster for a team whose harvested page came back empty."""
     if not is_bundle(html):
         return []
     empty = {t["team"] for t in parse_bundle(html) if not t["players"]}
@@ -151,13 +118,7 @@ def carry_over_empty(data, html, previous):
 
 
 def drop_disbanded(data, disbanded_ids):
-    """
-    Remove teams the league directory marks disbanded. -> names removed
-
-    By team id, never by name: names are reused and edited, ids are not.
-    Run after carry_over_empty(), because a disbanded team's page lists no
-    players and would otherwise be carried over as a stale roster.
-    """
+    """Remove teams the league directory marks disbanded. -> names removed"""
     gone = {int(i) for i in disbanded_ids}
     removed = sorted(name for name, info in data["teams"].items()
                      if int(info.get("team_id") or 0) in gone)

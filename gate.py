@@ -1,39 +1,4 @@
-"""
-gate.py — a password gate for the deployed app.
-
-Streamlit Community Cloud gives a public URL to a public repo, so anyone with
-the link can open the app. This puts a password in front of it.
-
-**What this does and does not protect.** It protects the *app*, not the data.
-`rosters.json` is committed to a public repo and readable on GitHub without
-touching the app at all, and the Deadlock API is public. So on its own the gate
-is modest: it stops casual use of your tooling.
-
-It becomes important the moment the deployed app is pointed at the scouting
-server. The app's secrets then hold server credentials, which means anyone who
-can load the page is effectively logged in as you — free rein over the store and
-every account grant. The gate is what stops the URL being a session.
-
-Passwords are stored as PBKDF2 hashes, never plaintext, so a secrets file that
-leaks into a screenshot or a log does not hand over the password itself. Generate
-one with:
-
-    python gate.py
-
-Then paste the line it prints into `.streamlit/secrets.toml` locally, or into
-the app's Secrets box on Streamlit Cloud:
-
-    APP_PASSWORD = "pbkdf2$200000$....$...."
-
-Or give each team its own, so one can be revoked without changing everyone's:
-
-    [APP_USERS]
-    ethan = "pbkdf2$200000$....$...."
-    melee-creeps = "pbkdf2$200000$....$...."
-
-With neither key set there is no gate at all, which keeps local development
-frictionless — the same opt-in shape as the server routing.
-"""
+"""gate.py - a password gate for the deployed app."""
 
 import base64
 import getpass
@@ -61,14 +26,7 @@ def make_hash(password: str, iterations: int = ITERATIONS) -> str:
 
 
 def check_hash(password: str, stored: str) -> bool:
-    """
-    Constant-time comparison against a stored hash.
-
-    A plain string stored instead of a hash is accepted too, because telling
-    someone their password is wrong when the real problem is the format of a
-    secret is a miserable thing to debug. It is compared in constant time all
-    the same.
-    """
+    """Constant-time comparison against a stored hash."""
     stored = (stored or "").strip()
     if not stored:
         return False
@@ -101,12 +59,7 @@ def _secret(name, default=None):
 
 
 def accounts() -> dict:
-    """
-    {name: stored_hash}. Empty when no gate is configured.
-
-    A single APP_PASSWORD is recorded under a blank name, which is what lets the
-    sign-in form ask only for a password in that case.
-    """
+    """{name: stored_hash}. Empty when no gate is configured."""
     users = _secret("APP_USERS") or {}
     try:
         out = {str(k): str(v) for k, v in dict(users).items()}
@@ -126,15 +79,7 @@ def configured() -> bool:
 
 
 def require_access() -> None:
-    """
-    Stop the script until the visitor signs in. No-op when no gate is set.
-
-    Call it before anything renders. The signed-in flag lives in Streamlit's
-    session state, which is held server-side per connection rather than in a
-    cookie the browser could forge — but it is also per connection, so a
-    refresh means signing in again. That is the honest trade for not inventing
-    a token scheme, and it is the behaviour you want on a shared machine.
-    """
+    """Stop the script until the visitor signs in. No-op when no gate is set."""
     import streamlit as st
 
     known = accounts()

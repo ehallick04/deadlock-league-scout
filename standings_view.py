@@ -1,8 +1,6 @@
 """
 standings_view.py -- the Standings mode: every league team ranked by the
 average rank of its players, across the league or within a division.
-
-The arithmetic and its caveats live in team_ranks.py. This only draws it.
 """
 
 import pandas as pd
@@ -29,7 +27,7 @@ COUNTED = {"Core + POC": (False, None),
 def render(badge_label) -> None:
     st.title("League standings")
     if not LEAGUE:
-        st.info("No rosters.json yet — run build_rosters.py first.")
+        st.info("No rosters.json yet - run build_rosters.py first.")
         return
     st.caption(
         "Each team's players' current ranks, averaged on the ladder and shown "

@@ -1,25 +1,4 @@
-"""
-api.py — talking to the Deadlock API. Nothing else.
-
-This layer knows about HTTP: URLs, headers, retries, JSON parsing, and an
-on-disk cache. It knows nothing about heroes, ranks, or players.
-
-    from api import get_json
-    rank = get_json("/v1/players/104579843/rank")
-
-CACHING
--------
-Every response is written to cache/ as JSON, keyed by the full URL. A
-repeat request inside the time-to-live is served from disk and never
-touches the network. How long each kind of data stays fresh:
-
-    /v1/assets/...        7 days    heroes, items, ranks - patch data
-    .../metadata          1 year    a finished match never changes
-    /v1/players/steam     1 day     display names
-    everything else       6 hours   ranks, hero-stats
-
-Pass refresh=True to force a live fetch, or call clear_cache().
-"""
+"""api.py - talking to the Deadlock API. Nothing else."""
 
 import gzip
 import hashlib
@@ -35,12 +14,6 @@ import server
 
 BASE = "https://api.deadlock-api.com"
 
-# Match metadata can come from our own server instead of straight from the
-# Deadlock API -- it holds the accumulated store, does the fetching, and
-# enforces who may see what. Only this one family of endpoints is routed;
-# assets, ranks and hero-stats still go direct.
-#
-# Entirely opt-in: with DEADLOCK_SERVER unset nothing below changes behaviour.
 SERVER_PATHS = ("/v1/matches/metadata",)
 
 
@@ -147,12 +120,6 @@ def export_cache(only_permanent=False, max_entry_mb=None):
     Bundle the cache into one gzipped JSON blob you can save and re-import
     later - after a Streamlit Cloud restart, for instance, which wipes the
     container's disk.
-
-    only_permanent  keep just the data that never goes stale (assets and
-                    finished match metadata). Smaller, and never wasted.
-    max_entry_mb    skip individual responses bigger than this.
-
-    -> (bytes, {"entries": n, "megabytes": x, "skipped": n})
     """
     entries, skipped = [], 0
     if os.path.isdir(CACHE_DIR):
@@ -189,12 +156,10 @@ def export_cache(only_permanent=False, max_entry_mb=None):
 
 def import_cache(blob, overwrite=False):
     """
-    Restore a bundle produced by export_cache. Accepts bytes or a path.
-    Entries already past their time-to-live are skipped, so importing an
-    old bundle cannot resurrect stale player stats - but permanent data
-    (assets, match metadata) always comes through.
-
-    -> {"added": n, "skipped_stale": n, "skipped_existing": n}
+    Restore a bundle produced by export_cache. Accepts bytes or a path. Entries
+    already past their time-to-live are skipped, so importing an old bundle
+    cannot resurrect stale player stats - but permanent data (assets, match
+    metadata) always comes through.
     """
     if isinstance(blob, str):
         with open(blob, "rb") as f:
@@ -281,17 +246,7 @@ def _fetch(url, timeout, retries):
 
 
 def get_json(path, timeout=30, retries=2, refresh=False, ttl=None, **params):
-    """
-    GET any endpoint and return parsed JSON, from cache when it is fresh.
-
-        get_json("/v1/players/104579843/rank")
-        get_json("/v1/players/hero-stats", account_ids="1,2")
-        get_json("/v1/players/104579843/rank", refresh=True)   # skip cache
-
-    Keyword arguments become the ?key=value query string; None values are
-    dropped so optional filters can be left unset. Pass a path, not a
-    full URL - though a full URL is accepted too.
-    """
+    """GET any endpoint and return parsed JSON, from cache when it is fresh."""
     url = path if path.startswith("http") else BASE + path
     clean = {k: v for k, v in params.items() if v is not None}
     if clean:

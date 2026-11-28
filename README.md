@@ -1,19 +1,20 @@
 # deadlock-league-scout
 
-A cut-down copy of `deadlock-scout` with only two jobs:
+Scouting and standings for the Deadlock league.
 
-1. **Scout league teams.** In **Teams**, pick league teams (or paste account
-   IDs, or import a team page) and get the report: heroes, players, team
-   lineups, matches, comps, build orders and objectives.
-2. **Rank league teams by rank.** **Standings** orders every league team by its
-   players' average rank, averaged on ladder rungs (never raw badges), with
-   unranked players excluded and thin teams left unplaced. An option averages
-   only each team's top 6.
+Live: https://deadlock-league-scout.streamlit.app
 
-Dropped from the full app: Meta, Pros, Drafts, Climb and Theorycraft, and the
-hand-pinned pro teams. Every team here comes from `rosters.json`.
+- **Teams** - pick league teams (or paste account IDs / import a team page) and
+  get a report: most-played heroes, players, team lineups, matches, comps, build
+  orders.
+- **Standings** - every league team ranked by its players' average rank.
+  Unranked players don't count and teams with too few ranked players aren't
+  placed. Can also average just the top 6.
 
-## Run
+Data comes from [deadlock-api.com](https://deadlock-api.com). Rosters are in
+`rosters.json`.
+
+## Running it
 
 ```bash
 python3 -m venv .venv
@@ -21,37 +22,22 @@ python3 -m venv .venv
 ./run.sh
 ```
 
-Never run it from the Anaconda base environment: its pyarrow/numpy pairing
-is broken and the first table crashes. `run.sh` uses `.venv`.
+Don't run it from anaconda's base env, pyarrow is broken there.
 
-Optional: copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml`
-to read matches through `deadlock-server` and to set a password gate. With no
-secrets the app calls `api.deadlock-api.com` directly.
+Tests: `.venv/bin/pip install pytest && .venv/bin/python -m pytest -q tests`
 
-## Tests
+## Updating rosters
 
-```bash
-.venv/bin/pip install pytest
-.venv/bin/python -m pytest -q tests
-```
-
-## Refresh the league rosters
+Save the league's roster pages (the harvester in the app sidebar does it in one
+go), then:
 
 ```bash
-.venv/bin/python build_rosters.py ~/Downloads/dse_rosters.html --directory ~/Downloads/teams.html
+.venv/bin/python build_rosters.py dse_rosters.html --directory teams.html
 ```
 
-## Files
+## Notes
 
-| File | What it does |
-|---|---|
-| `app.py` | the UI: Teams, Standings |
-| `team_ranks.py`, `standings_view.py` | the team ranking and its page |
-| `teams.py`, `rosters.json` | the league teams and their players |
-| `roster_import.py`, `build_rosters.py` | reading team pages into rosters |
-| `deadlock.py` | domain layer and API parsing |
-| `api.py`, `server.py` | HTTP, disk cache, and the optional server route |
-| `store.py` | optional local SQLite store (`python store.py sync`) |
-| `objectives_view.py` | the Objectives tab |
-| `gate.py` | password gate for a deployed copy |
-| `safe.py` | escapes player-chosen names before markdown renders them |
+- Badges are tier*10 + subrank with subranks 1-6, so you can't average them
+  directly (76 -> 81 is one step). `team_ranks.py` averages ladder rungs instead.
+- `.streamlit/secrets.toml.example` has the optional server and password
+  settings. The Objectives tab only works with the server.
