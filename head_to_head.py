@@ -6,6 +6,7 @@ stand-in or a missing player doesn't hide it.
 """
 
 import datetime
+import time
 import urllib.error
 
 from deadlock import CUSTOMS_ONLY, bulk_lineups, resolve_winner, winner_offset
@@ -103,12 +104,85 @@ def search(team, teams, opponent=None, days=30, min_each=4, match_mode=CUSTOMS_O
     """Fetch the team's custom games and keep the ones against league rosters."""
     rosters = {t: {int(a) for a in info["players"].values()} for t, info in teams.items()}
     ids = sorted(rosters[team] | (rosters[opponent] if opponent else set()))
-    try:
-        lineups = bulk_lineups(ids, days=days, match_mode=match_mode, limit=1000)
-    except urllib.error.HTTPError as e:
-        if e.code == 404:          # the API answers 404 when there are no matches
-            return []
-        raise
+    lineups = _fetch(ids, days, match_mode, 1000)
     return find_matches(lineups, team, rosters,
                         opponents=[opponent] if opponent else None,
                         min_each=min_each, index=player_index(teams))
+
+
+def _fetch(ids, days, match_mode, limit):
+    # the API answers 404 when there are no matches
+    try:
+        return bulk_lineups(sorted(ids), days=days, match_mode=match_mode, limit=limit)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return []
+        raise
+
+
+def dedupe(found, teams=None):
+    """One row per game, whichever team's search found it. Team names in A-Z order."""
+    teams = teams or {}
+    games = {}
+    for r in found:
+        if r["match_id"] in games:
+            continue
+        a, b = sorted([r["team"], r["opponent"]], key=str.lower)
+        flip = a != r["team"]
+        la, lb = (r["opponent_lineup"], r["lineup"]) if flip else (r["lineup"], r["opponent_lineup"])
+        won = r["won"]
+        winner = "" if won is None else (r["team"] if won else r["opponent"])
+        games[r["match_id"]] = {
+            "match_id": r["match_id"],
+            "date_utc": r["date"],
+            "start_time": r["start_time"],
+            "team_a": a,
+            "division_a": teams.get(a, {}).get("division", ""),
+            "team_b": b,
+            "division_b": teams.get(b, {}).get("division", ""),
+            "winner": winner,
+            # league games are within a division; cross-division games are scrims
+            "same_division": (teams.get(a, {}).get("division", "") or None)
+            == (teams.get(b, {}).get("division", "") or ""),
+            "team_a_on_side": sum(p["on_roster"] for p in la),
+            "team_b_on_side": sum(p["on_roster"] for p in lb),
+            "stand_ins": ", ".join(p["player"] for p in la + lb if not p["on_roster"]),
+            "team_a_heroes": ", ".join(f"{p['player']}: {p['hero']}" for p in la),
+            "team_b_heroes": ", ".join(f"{p['player']}: {p['hero']}" for p in lb),
+        }
+    return sorted(games.values(), key=lambda g: g["start_time"] or 0, reverse=True)
+
+
+def scan(teams, days=30, min_each=4, batch=8, match_mode=CUSTOMS_ONLY, limit=1000,
+         pause=2.1, progress=None):
+    """
+    Every league game in the window, one row per game.
+
+    Asks for several teams' custom games per request (the metadata endpoint
+    allows 30 requests a minute), and splits a batch in two if it comes back
+    full, since a full response may have cut older games off.
+    """
+    rosters = {t: {int(a) for a in info["players"].values()} for t, info in teams.items()}
+    index = player_index(teams)
+    names = sorted(rosters, key=str.lower)
+    queue = [names[i:i + batch] for i in range(0, len(names), batch)]
+    found, done, calls = [], 0, 0
+    while queue:
+        group = queue.pop(0)
+        if calls:
+            time.sleep(pause)
+        lineups = _fetch(set().union(*(rosters[t] for t in group)), days, match_mode, limit)
+        calls += 1
+        if len(lineups) >= limit and len(group) > 1:
+            half = len(group) // 2
+            queue[:0] = [group[:half], group[half:]]
+            continue
+        shift = winner_offset(lineups)
+        for t in group:
+            pool = {o: ids for o, ids in rosters.items() if o != t}
+            found += [r for r in (_check(m, t, rosters[t], pool, rosters, min_each, shift, index)
+                                  for m in lineups) if r]
+        done += len(group)
+        if progress:
+            progress(done, len(names))
+    return dedupe(found, teams)

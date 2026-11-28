@@ -71,3 +71,64 @@ def test_start_time_as_text_or_unix():
     text["start_time"] = "2026-11-22 02:07:32"
     got = h2h.find_matches([text, _match(2, A, B, start=1)], "Alpha", ROSTERS)
     assert got[0]["date"] == "2026-11-22 02:07" and got[0]["start_time"] > got[1]["start_time"]
+
+
+def test_dedupe_keeps_one_row_per_game_from_either_side():
+    games = [_match(1, A, B, winner=0, start=100)]
+    rows = (h2h.find_matches(games, "Alpha", ROSTERS)
+            + h2h.find_matches(games, "Bravo", ROSTERS))
+    out = h2h.dedupe(rows)
+    assert len(out) == 1
+    g = out[0]
+    assert (g["team_a"], g["team_b"], g["winner"]) == ("Alpha", "Bravo", "Alpha")
+    assert g["team_a_on_side"] == 6 and g["team_b_on_side"] == 6
+
+
+def test_dedupe_flips_lineups_with_the_names():
+    games = [_match(1, B, A, winner=1)]
+    out = h2h.dedupe(h2h.find_matches(games, "Bravo", ROSTERS))
+    assert out[0]["team_a"] == "Alpha" and out[0]["winner"] == "Alpha"
+    assert out[0]["team_a_heroes"].startswith("1: h1")
+
+
+def _teams():
+    return {t: {"players": {str(i): i for i in ids}, "division": "D"} for t, ids in ROSTERS.items()}
+
+
+def test_scan_finds_each_game_once(monkeypatch):
+    games = [_match(1, A, B, winner=0, start=100), _match(2, C, A, start=200)]
+    calls = []
+
+    def fake(ids, days, mode, limit):
+        calls.append(set(ids))
+        return [g for g in games if any(p["account_id"] in ids
+                                        for s in g["sides"].values() for p in s)]
+
+    monkeypatch.setattr(h2h, "_fetch", fake)
+    out = h2h.scan(_teams(), batch=2, pause=0)
+    assert [g["match_id"] for g in out] == [2, 1]
+    assert len(calls) == 2
+
+
+def test_scan_splits_a_batch_that_comes_back_full(monkeypatch):
+    games = [_match(1, A, B), _match(2, A, C)]
+    sizes = []
+
+    def fake(ids, days, mode, limit):
+        sizes.append(len(ids))
+        got = [g for g in games if any(p["account_id"] in ids
+                                       for s in g["sides"].values() for p in s)]
+        return got[:limit]
+
+    monkeypatch.setattr(h2h, "_fetch", fake)
+    out = h2h.scan(_teams(), batch=3, limit=2, pause=0)
+    assert sorted(g["match_id"] for g in out) == [1, 2]
+    assert sizes[0] == 18 and len(sizes) > 1
+
+
+def test_same_division_flag():
+    teams = {"Alpha": {"division": "D1"}, "Bravo": {"division": "D1"}, "Charlie": {"division": "D2"}}
+    games = [_match(1, A, B), _match(2, A, C)]
+    out = {g["match_id"]: g["same_division"] for g in h2h.dedupe(h2h.find_matches(games, "Alpha", ROSTERS), teams)}
+    assert out == {1: True, 2: False}
+    assert h2h.dedupe(h2h.find_matches(games, "Alpha", ROSTERS))[0]["same_division"] is False

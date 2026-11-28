@@ -10,7 +10,9 @@ Live: https://deadlock-league-scout.streamlit.app
 - **Matches** - finds a team's custom games against other league teams by
   checking who was on each side (at least 4 of each roster on opposite sides by
   default), so nobody has to submit match IDs. Shows date, opponent, result and
-  both lineups, and exports to CSV.
+  both lineups, and exports to CSV. "Whole league" scans every team at once
+  (about a minute) and lists each game once, same-division games by default
+  since cross-division ones are usually scrims.
 - **Standings** - every league team ranked by its players' average rank.
   Unranked players don't count and teams with too few ranked players aren't
   placed. Can also average just the top 6.
@@ -29,6 +31,13 @@ python3 -m venv .venv
 Don't run it from anaconda's base env, pyarrow is broken there.
 
 Tests: `.venv/bin/pip install pytest && .venv/bin/python -m pytest -q tests`
+
+## Collecting every league game
+
+```bash
+.venv/bin/python scan_league.py                     # last 30 days -> league_games.csv
+.venv/bin/python scan_league.py --days 7 --same-division
+```
 
 ## Updating rosters
 
