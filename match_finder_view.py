@@ -90,7 +90,7 @@ def render():
     pool = names if div == "Any" else [n for n in names if TEAMS[n].get("division") == div]
     team = c1.selectbox("Team", pool, index=None, placeholder="Pick a team", key="mf_team")
     opponent = c2.selectbox("Against", [ANY] + [n for n in names if n != team], key="mf_opp")
-    window = _window(c2, "mf")
+    window = _window(st, "mf")
     min_each = st.slider("Players from each roster needed on their side", 3, 6, 4, key="mf_min",
                          help="4 lets one or two stand-ins through. 6 means full rosters only.")
 
@@ -152,9 +152,8 @@ def render():
 
 
 def render_league():
-    c1, c2 = st.columns(2)
-    window = _window(c1, "ml")
-    min_each = c2.slider("Players from each roster needed on their side", 3, 6, 4, key="ml_min")
+    window = _window(st, "ml")
+    min_each = st.slider("Players from each roster needed on their side", 3, 6, 4, key="ml_min")
     if window is None:
         return
     clicked = st.button("Scan the whole league", type="primary",
