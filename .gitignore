@@ -1,0 +1,24 @@
+.venv/
+__pycache__/
+*.pyc
+*.gz
+.DS_Store
+*.bak
+
+# API assets and caches: all re-fetchable
+heroes.json
+items.json
+ranks.json
+cache/
+*.csv
+
+# the local API store is rebuilt by syncing
+deadlock.sqlite
+deadlock.sqlite-journal
+
+# harvested source pages are inputs; rosters.json IS committed on purpose
+dse_rosters.html
+pages/
+
+# credentials for the scouting server: never committed
+.streamlit/secrets.toml
