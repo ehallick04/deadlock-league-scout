@@ -166,7 +166,7 @@ def _show(key):
     return st.segmented_control(
         "Show", ["Games", "Sets"], default="Games", key=key,
         help="A set is back-to-back games between the same two teams with no other game "
-             "in between (next game within 3 hours). Whoever wins more games takes the set; "
+             "in between (next game within 5 hours of the last). Whoever wins more games takes the set; "
              "equal wins is a draw.") or "Games"
 
 

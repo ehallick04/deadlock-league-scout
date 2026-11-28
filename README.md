@@ -12,7 +12,7 @@ Live: https://deadlock-league-scout.streamlit.app
   default), so nobody has to submit match IDs. Shows date, opponent, result and
   both lineups, and exports to CSV. Dates can be days back, since a date, or a
   date range (UTC). Switch Show to **Sets** to group back-to-back games between
-  the same two teams (no other game in between, next game within 3 hours) into
+  the same two teams (no other game in between, next game within 5 hours of the last) into
   one set; whoever wins more games takes it, equal wins is a draw. "Whole league" scans every team at once
   (1-3 minutes) and lists each game once, same-division games by default
   since cross-division ones are usually scrims.

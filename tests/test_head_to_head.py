@@ -176,7 +176,7 @@ def test_a_set_can_cross_midnight_utc():
 
 
 def test_a_long_gap_starts_a_new_set():
-    games = [_g(1, "Alpha", "Bravo", "Alpha", 0), _g(2, "Alpha", "Bravo", "Bravo", 4 * H)]
+    games = [_g(1, "Alpha", "Bravo", "Alpha", 0), _g(2, "Alpha", "Bravo", "Bravo", 6 * H)]
     assert [s["games"] for s in h2h.group_sets(games)] == [1, 1]
 
 
@@ -206,3 +206,9 @@ def test_team_view_reads_from_the_teams_side():
     assert (row["opponent"], row["team_score"], row["result"]) == ("Alpha", "2-1", "W")
     row = h2h.team_view(h2h.group_sets(games), "Alpha")[0]
     assert (row["team_score"], row["result"]) == ("1-2", "L")
+
+
+def test_a_best_of_7_longer_than_the_gap_stays_one_set():
+    games = [_g(i, "Alpha", "Bravo", "Alpha" if i % 2 else "Bravo", int(i * 1.2 * H)) for i in range(7)]
+    s = h2h.group_sets(games)
+    assert len(s) == 1 and s[0]["games"] == 7 and s[0]["score"] == "3-4"

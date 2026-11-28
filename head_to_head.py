@@ -194,7 +194,7 @@ def scan(teams, days=30, min_each=4, batch=8, match_mode=CUSTOMS_ONLY, limit=100
 
 # Games in a set start well under an hour apart. A gap rule rather than the
 # calendar day, because a US evening set often crosses midnight UTC.
-SET_GAP_S = 3 * 3600
+SET_GAP_S = 5 * 3600
 
 
 def group_sets(games, gap_s=SET_GAP_S):
