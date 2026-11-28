@@ -190,3 +190,60 @@ def scan(teams, days=30, min_each=4, batch=8, match_mode=CUSTOMS_ONLY, limit=100
         if progress:
             progress(done, len(names))
     return dedupe(found, teams)
+
+
+# Games in a set start well under an hour apart. A gap rule rather than the
+# calendar day, because a US evening set often crosses midnight UTC.
+SET_GAP_S = 3 * 3600
+
+
+def group_sets(games, gap_s=SET_GAP_S):
+    """
+    Back-to-back games between the same two teams -> one row per set.
+
+    `games` are dedupe() rows. A set ends when either team plays someone else,
+    or the next game starts more than `gap_s` after the last one. The team with
+    more wins takes the set; equal wins is a draw (winner "").
+    """
+    ordered = sorted((g for g in games if g.get("start_time")), key=lambda g: g["start_time"])
+    last_game = {}      # team -> match_id of the last game it played
+    open_sets = {}      # (team_a, team_b) -> set row being built
+    sets = []
+    for g in ordered:
+        pair = (g["team_a"], g["team_b"])
+        cur = open_sets.get(pair)
+        joins = (cur is not None
+                 and g["start_time"] - cur["end_time"] <= gap_s
+                 and last_game.get(pair[0]) == cur["match_ids"][-1]
+                 and last_game.get(pair[1]) == cur["match_ids"][-1])
+        if not joins:
+            cur = {k: g[k] for k in ("team_a", "division_a", "team_b", "division_b",
+                                     "same_division", "date_utc", "start_time")}
+            cur.update(match_ids=[], a_wins=0, b_wins=0, end_time=g["start_time"])
+            open_sets[pair] = cur
+            sets.append(cur)
+        cur["match_ids"].append(g["match_id"])
+        cur["end_time"] = g["start_time"]
+        cur["a_wins"] += g["winner"] == g["team_a"]
+        cur["b_wins"] += g["winner"] == g["team_b"]
+        last_game[pair[0]] = last_game[pair[1]] = g["match_id"]
+    for s in sets:
+        s["games"] = len(s["match_ids"])
+        s["score"] = f"{s['a_wins']}-{s['b_wins']}"
+        s["winner"] = (s["team_a"] if s["a_wins"] > s["b_wins"]
+                       else s["team_b"] if s["b_wins"] > s["a_wins"] else "")
+    return sorted(sets, key=lambda s: s["start_time"], reverse=True)
+
+
+def team_view(sets, team):
+    """Sets from one team's side: opponent, its wins first, W / L / D."""
+    out = []
+    for s in sets:
+        if team not in (s["team_a"], s["team_b"]):
+            continue
+        mine = s["a_wins"] if s["team_a"] == team else s["b_wins"]
+        theirs = s["b_wins"] if s["team_a"] == team else s["a_wins"]
+        out.append({**s, "opponent": s["team_b"] if s["team_a"] == team else s["team_a"],
+                    "team_score": f"{mine}-{theirs}",
+                    "result": "W" if mine > theirs else "L" if theirs > mine else "D"})
+    return out

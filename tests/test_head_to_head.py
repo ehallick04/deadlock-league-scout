@@ -144,3 +144,65 @@ def test_scan_passes_the_date_window_through(monkeypatch):
     monkeypatch.setattr(h2h, "_fetch", fake)
     h2h.scan(_teams(), batch=10, pause=0, since=100, until=200)
     assert seen == [(100, 200)]
+
+
+# ------------------------------------------------------------------ sets
+
+H = 3600
+
+
+T0 = 1_800_000_000
+
+
+def _g(mid, a, b, winner, t, div="D"):
+    a, b = sorted([a, b])
+    return {"match_id": mid, "team_a": a, "team_b": b, "winner": winner, "start_time": T0 + t,
+            "date_utc": "", "division_a": div, "division_b": div, "same_division": True}
+
+
+def test_back_to_back_games_are_one_set_and_most_wins_takes_it():
+    games = [_g(1, "Alpha", "Bravo", "Alpha", 0), _g(2, "Alpha", "Bravo", "Bravo", H),
+             _g(3, "Alpha", "Bravo", "Alpha", 2 * H)]
+    sets = h2h.group_sets(games)
+    assert len(sets) == 1
+    s = sets[0]
+    assert (s["games"], s["score"], s["winner"], s["match_ids"]) == (3, "2-1", "Alpha", [1, 2, 3])
+
+
+def test_a_set_can_cross_midnight_utc():
+    late = 86400 - T0 % 86400 - H // 2   # 23:30 UTC, relative to T0
+    games = [_g(1, "Alpha", "Bravo", "Alpha", late), _g(2, "Alpha", "Bravo", "Alpha", late + H)]
+    assert len(h2h.group_sets(games)) == 1
+
+
+def test_a_long_gap_starts_a_new_set():
+    games = [_g(1, "Alpha", "Bravo", "Alpha", 0), _g(2, "Alpha", "Bravo", "Bravo", 4 * H)]
+    assert [s["games"] for s in h2h.group_sets(games)] == [1, 1]
+
+
+def test_a_game_against_someone_else_in_between_splits_the_set():
+    games = [_g(1, "Alpha", "Bravo", "Alpha", 0), _g(2, "Alpha", "Charlie", "Alpha", H // 2),
+             _g(3, "Alpha", "Bravo", "Bravo", H)]
+    sets = h2h.group_sets(games)
+    assert sorted(s["games"] for s in sets) == [1, 1, 1]
+
+
+def test_the_opponent_playing_someone_else_in_between_also_splits():
+    games = [_g(1, "Alpha", "Bravo", "Alpha", 0), _g(2, "Bravo", "Charlie", "Bravo", H // 2),
+             _g(3, "Alpha", "Bravo", "Alpha", H)]
+    assert sorted(s["games"] for s in h2h.group_sets(games) if "Alpha" in (s["team_a"], s["team_b"])) == [1, 1]
+
+
+def test_equal_wins_is_a_draw():
+    games = [_g(1, "Alpha", "Bravo", "Alpha", 0), _g(2, "Alpha", "Bravo", "Bravo", H)]
+    s = h2h.group_sets(games)[0]
+    assert s["winner"] == "" and s["score"] == "1-1"
+
+
+def test_team_view_reads_from_the_teams_side():
+    games = [_g(1, "Alpha", "Bravo", "Bravo", 0), _g(2, "Alpha", "Bravo", "Bravo", H),
+             _g(3, "Alpha", "Bravo", "Alpha", 2 * H)]
+    row = h2h.team_view(h2h.group_sets(games), "Bravo")[0]
+    assert (row["opponent"], row["team_score"], row["result"]) == ("Alpha", "2-1", "W")
+    row = h2h.team_view(h2h.group_sets(games), "Alpha")[0]
+    assert (row["team_score"], row["result"]) == ("1-2", "L")

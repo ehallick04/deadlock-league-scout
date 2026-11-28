@@ -93,6 +93,7 @@ def render():
     window = _window(st, "mf")
     min_each = st.slider("Players from each roster needed on their side", 3, 6, 4, key="mf_min",
                          help="4 lets one or two stand-ins through. 6 means full rosters only.")
+    show = _show("mf_show")
 
     if not team:
         st.info("Pick a team to see its league games.")
@@ -100,12 +101,19 @@ def render():
     if window is None:
         return
 
+    against = None if opponent == ANY else opponent
     try:
-        rows = _search(team, None if opponent == ANY else opponent, window["days"],
+        # sets need all of the team's games, to see whether it played anyone else in between
+        rows = _search(team, None if show == "Sets" else against, window["days"],
                        window["since"], window["until"], min_each)
     except Exception as e:
         st.error(f"The API request failed: {e}")
         return
+    if show == "Sets":
+        sets = head_to_head.team_view(head_to_head.group_sets(head_to_head.dedupe(rows, TEAMS)), team)
+        if against:
+            sets = [x for x in sets if x["opponent"] == against]
+        rows = sets
 
     if not rows:
         st.info(f"No custom games found between {_safe(team)} and "
@@ -113,6 +121,9 @@ def render():
                 f"{window['text']}.")
         st.caption("Players who hide their match history don't show up, and games "
                    "on accounts that aren't in rosters.json are missed.")
+        return
+    if show == "Sets":
+        _team_sets(team, rows)
         return
 
     wins = sum(r["won"] is True for r in rows)
@@ -151,6 +162,70 @@ def render():
                 } for p in lineup]), hide_index=True)
 
 
+def _show(key):
+    return st.segmented_control(
+        "Show", ["Games", "Sets"], default="Games", key=key,
+        help="A set is back-to-back games between the same two teams with no other game "
+             "in between (next game within 3 hours). Whoever wins more games takes the set; "
+             "equal wins is a draw.") or "Games"
+
+
+def _ids(match_ids):
+    return ", ".join(str(m) for m in match_ids)
+
+
+def _team_sets(team, sets):
+    w = sum(x["result"] == "W" for x in sets)
+    lost = sum(x["result"] == "L" for x in sets)
+    d = sum(x["result"] == "D" for x in sets)
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Sets found", len(sets))
+    m2.metric("Set record", f"{w}-{lost}" + (f"-{d}" if d else ""),
+              help="Wins-losses, then draws if any.")
+    m3.metric("Games in these sets", sum(x["games"] for x in sets))
+    table = pd.DataFrame([{
+        "Date (UTC)": x["date_utc"],
+        "Against": x["opponent"],
+        "Score": x["team_score"],
+        "Result": x["result"],
+        "Games": x["games"],
+        "Match IDs": _ids(x["match_ids"]),
+    } for x in sets])
+    st.dataframe(table, hide_index=True)
+    st.download_button("Download (CSV)", table.to_csv(index=False).encode(),
+                       file_name=f"{team.replace(' ', '_').lower()}_league_sets.csv",
+                       mime="text/csv")
+    st.caption("Only this team's games are checked for something in between; the "
+               "Whole league view also checks the opponent's.")
+
+
+def _league_sets(games, same, div):
+    # group over every game found, so a scrim in between still splits a set
+    sets = [x for x in head_to_head.group_sets(games)
+            if (not same or x["same_division"])
+            and (div == "Any" or div in (x["division_a"], x["division_b"]))]
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Sets", len(sets))
+    m2.metric("Draws", sum(not x["winner"] for x in sets), help="Sets with equal wins, e.g. 1-1.")
+    m3.metric("Games in these sets", sum(x["games"] for x in sets))
+    if not sets:
+        st.info("No sets match these filters.")
+        return
+    table = pd.DataFrame([{
+        "Date (UTC)": x["date_utc"],
+        "Team A": x["team_a"],
+        "Team B": x["team_b"],
+        "Score": x["score"],
+        "Winner": x["winner"] or "Draw",
+        "Division": x["division_a"] if x["same_division"] else f"{x['division_a']} / {x['division_b']}",
+        "Games": x["games"],
+        "Match IDs": _ids(x["match_ids"]),
+    } for x in sets])
+    st.dataframe(table, hide_index=True)
+    st.download_button("Download sets (CSV)", table.to_csv(index=False).encode(),
+                       file_name="league_sets.csv", mime="text/csv")
+
+
 def render_league():
     window = _window(st, "ml")
     min_each = st.slider("Players from each roster needed on their side", 3, 6, 4, key="ml_min")
@@ -179,6 +254,9 @@ def render_league():
     same = f1.toggle("Same division only", value=True, key="ml_same",
                      help="League games are played within a division, so this drops most scrims.")
     div = f2.selectbox("Division", ["Any"] + divisions(), key="ml_div")
+    if _show("ml_show") == "Sets":
+        _league_sets(games, same, div)
+        return
     shown = [g for g in games
              if (not same or g["same_division"])
              and (div == "Any" or div in (g["division_a"], g["division_b"]))]

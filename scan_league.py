@@ -3,6 +3,7 @@
     .venv/bin/python scan_league.py                 # last 30 days -> league_games.csv
     .venv/bin/python scan_league.py --days 14 --min 5 --out games.csv
     .venv/bin/python scan_league.py --since 2026-11-01 --until 2026-11-15
+    .venv/bin/python scan_league.py --sets --out league_sets.csv
 
 Dates are UTC.
 """
@@ -14,15 +15,17 @@ import sys
 import head_to_head
 from teams import LEAGUE, TEAMS
 
+SET_COLUMNS = ["date_utc", "team_a", "division_a", "team_b", "division_b", "same_division",
+               "score", "winner", "games", "match_ids"]
 COLUMNS = ["match_id", "date_utc", "team_a", "division_a", "team_b", "division_b", "same_division", "winner",
            "team_a_on_side", "team_b_on_side", "stand_ins", "team_a_heroes", "team_b_heroes"]
 
 
-def write_csv(games, path):
+def write_csv(rows, path, columns=COLUMNS):
     with open(path, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=COLUMNS, extrasaction="ignore")
+        w = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore")
         w.writeheader()
-        w.writerows(games)
+        w.writerows(rows)
 
 
 def _day(text):
@@ -38,6 +41,8 @@ def main(argv=None):
     ap.add_argument("--min", type=int, default=4, dest="min_each",
                     help="players from each roster needed on their side (default 4)")
     ap.add_argument("--out", default="league_games.csv")
+    ap.add_argument("--sets", action="store_true",
+                    help="one row per set (back-to-back games, most wins takes it) instead of per game")
     ap.add_argument("--same-division", action="store_true",
                     help="only games between teams in the same division (drops most scrims)")
     args = ap.parse_args(argv)
@@ -54,10 +59,16 @@ def main(argv=None):
     games = head_to_head.scan(league, days=args.days, min_each=args.min_each, progress=progress,
                               since=since, until=until)
     print()
+    if args.sets:
+        rows = [dict(x, match_ids=" ".join(map(str, x["match_ids"])), winner=x["winner"] or "draw")
+                for x in head_to_head.group_sets(games)]
+        what, columns = "sets", SET_COLUMNS
+    else:
+        rows, what, columns = games, "games", COLUMNS
     if args.same_division:
-        games = [g for g in games if g["same_division"]]
-    write_csv(games, args.out)
-    print(f"{len(games)} games between {len(league)} teams -> {args.out}")
+        rows = [r for r in rows if r["same_division"]]
+    write_csv(rows, args.out, columns)
+    print(f"{len(rows)} {what} between {len(league)} teams -> {args.out}")
 
 
 if __name__ == "__main__":
