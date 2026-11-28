@@ -227,13 +227,12 @@ def load_hero_names():
 
 # --------------------------------------------------------------- sidebar
 
-# Two questions, two shapes of answer:
-#   Teams      league teams you pick (or pasted ids, imported pages)
-#   Standings  the league's teams ranked by their players' average rank
-MODES = ("Teams", "Standings")
+# Teams: scout picked teams. Matches: team-vs-team custom games. Standings: by rank.
+MODES = ("Teams", "Matches", "Standings")
 mode = st.sidebar.radio(
     "Looking at", MODES, index=0,
-    help="Teams scouts the league teams you pick. Standings ranks every "
+    help="Teams scouts the league teams you pick. Matches finds a team's "
+         "custom games against other league teams. Standings ranks every "
          "league team by its players' average rank.")
 st.sidebar.divider()
 
@@ -244,6 +243,11 @@ try:
     st.sidebar.caption(f"Data: {scout_server.status()}")
 except Exception as _server_error:      # never let a status line break the app
     st.sidebar.caption(f"Data: direct (server status unavailable)")
+
+if mode == "Matches":
+    import match_finder_view
+    match_finder_view.render()
+    st.stop()
 
 # ---- Standings: the whole league at once, so no roster selection either
 if mode == "Standings":

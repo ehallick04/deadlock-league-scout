@@ -7,6 +7,10 @@ Live: https://deadlock-league-scout.streamlit.app
 - **Teams** - pick league teams (or paste account IDs / import a team page) and
   get a report: most-played heroes, players, team lineups, matches, comps, build
   orders.
+- **Matches** - finds a team's custom games against other league teams by
+  checking who was on each side (at least 4 of each roster on opposite sides by
+  default), so nobody has to submit match IDs. Shows date, opponent, result and
+  both lineups, and exports to CSV.
 - **Standings** - every league team ranked by its players' average rank.
   Unranked players don't count and teams with too few ranked players aren't
   placed. Can also average just the top 6.
