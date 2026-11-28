@@ -99,7 +99,7 @@ def test_scan_finds_each_game_once(monkeypatch):
     games = [_match(1, A, B, winner=0, start=100), _match(2, C, A, start=200)]
     calls = []
 
-    def fake(ids, days, mode, limit):
+    def fake(ids, days, mode, limit, since=None, until=None):
         calls.append(set(ids))
         return [g for g in games if any(p["account_id"] in ids
                                         for s in g["sides"].values() for p in s)]
@@ -114,7 +114,7 @@ def test_scan_splits_a_batch_that_comes_back_full(monkeypatch):
     games = [_match(1, A, B), _match(2, A, C)]
     sizes = []
 
-    def fake(ids, days, mode, limit):
+    def fake(ids, days, mode, limit, since=None, until=None):
         sizes.append(len(ids))
         got = [g for g in games if any(p["account_id"] in ids
                                        for s in g["sides"].values() for p in s)]
@@ -132,3 +132,15 @@ def test_same_division_flag():
     out = {g["match_id"]: g["same_division"] for g in h2h.dedupe(h2h.find_matches(games, "Alpha", ROSTERS), teams)}
     assert out == {1: True, 2: False}
     assert h2h.dedupe(h2h.find_matches(games, "Alpha", ROSTERS))[0]["same_division"] is False
+
+
+def test_scan_passes_the_date_window_through(monkeypatch):
+    seen = []
+
+    def fake(ids, days, mode, limit, since=None, until=None):
+        seen.append((since, until))
+        return []
+
+    monkeypatch.setattr(h2h, "_fetch", fake)
+    h2h.scan(_teams(), batch=10, pause=0, since=100, until=200)
+    assert seen == [(100, 200)]

@@ -1528,7 +1528,8 @@ DURATION_KEYS = ("duration_s", "match_duration_s", "duration")
 def bulk_match_metadata(account_ids=(), days=DEFAULT_DAYS,
                         match_mode=CUSTOMS_ONLY, limit=1000, match_ids=(),
                         min_match_id=None, refresh=False, with_items=True,
-                        game_mode=DEFAULT_GAME_MODE, min_average_badge=None):
+                        game_mode=DEFAULT_GAME_MODE, min_average_badge=None,
+                        since=None, until=None):
     """
     /v1/matches/metadata -- up to 10,000 matches in ONE request, filtered by
     the players in them. Ten requests a minute, against three an hour for the
@@ -1557,8 +1558,12 @@ def bulk_match_metadata(account_ids=(), days=DEFAULT_DAYS,
         params["match_ids"] = ",".join(str(m) for m in match_ids)
     if min_match_id is not None:
         params["min_match_id"] = int(min_match_id)
+    elif since:
+        params["min_unix_timestamp"] = int(since)
     elif days:
         params["min_unix_timestamp"] = int(time.time()) - days * 86400
+    if until:
+        params["max_unix_timestamp"] = int(until)
     return get_json("/v1/matches/metadata", refresh=refresh, **params)
 
 
@@ -1899,7 +1904,7 @@ def same_side_match_ids(participants, members, min_players=4, labels=None):
 def bulk_lineups(account_ids=(), days=DEFAULT_DAYS, match_mode=CUSTOMS_ONLY,
                  limit=1000, match_ids=(), labels=None, names=None,
                  refresh=False, game_mode=DEFAULT_GAME_MODE,
-                 min_average_badge=None):
+                 min_average_badge=None, since=None, until=None):
     """Both lineups of each match, with the winner."""
     labels = labels or {}
     if names is None:
@@ -1913,7 +1918,8 @@ def bulk_lineups(account_ids=(), days=DEFAULT_DAYS, match_mode=CUSTOMS_ONLY,
                               limit=limit, match_ids=match_ids,
                               refresh=refresh, with_items=False,
                               game_mode=game_mode,
-                              min_average_badge=min_average_badge)
+                              min_average_badge=min_average_badge,
+                              since=since, until=until)
     matches = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict)
                                                  else [])
     out = []

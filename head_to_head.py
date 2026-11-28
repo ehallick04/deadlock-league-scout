@@ -100,20 +100,22 @@ def _lineup(group, roster, index):
     return sorted(rows, key=lambda r: (not r["on_roster"], r["player"].lower()))
 
 
-def search(team, teams, opponent=None, days=30, min_each=4, match_mode=CUSTOMS_ONLY):
+def search(team, teams, opponent=None, days=30, min_each=4, match_mode=CUSTOMS_ONLY,
+           since=None, until=None):
     """Fetch the team's custom games and keep the ones against league rosters."""
     rosters = {t: {int(a) for a in info["players"].values()} for t, info in teams.items()}
     ids = sorted(rosters[team] | (rosters[opponent] if opponent else set()))
-    lineups = _fetch(ids, days, match_mode, 1000)
+    lineups = _fetch(ids, days, match_mode, 1000, since, until)
     return find_matches(lineups, team, rosters,
                         opponents=[opponent] if opponent else None,
                         min_each=min_each, index=player_index(teams))
 
 
-def _fetch(ids, days, match_mode, limit):
+def _fetch(ids, days, match_mode, limit, since=None, until=None):
     # the API answers 404 when there are no matches
     try:
-        return bulk_lineups(sorted(ids), days=days, match_mode=match_mode, limit=limit)
+        return bulk_lineups(sorted(ids), days=days, match_mode=match_mode, limit=limit,
+                            since=since, until=until)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return []
@@ -154,9 +156,10 @@ def dedupe(found, teams=None):
 
 
 def scan(teams, days=30, min_each=4, batch=8, match_mode=CUSTOMS_ONLY, limit=1000,
-         pause=2.1, progress=None):
+         pause=2.1, progress=None, since=None, until=None):
     """
-    Every league game in the window, one row per game.
+    Every league game in the window (the last `days`, or `since`..`until` as
+    unix seconds), one row per game.
 
     Asks for several teams' custom games per request (the metadata endpoint
     allows 30 requests a minute), and splits a batch in two if it comes back
@@ -171,7 +174,8 @@ def scan(teams, days=30, min_each=4, batch=8, match_mode=CUSTOMS_ONLY, limit=100
         group = queue.pop(0)
         if calls:
             time.sleep(pause)
-        lineups = _fetch(set().union(*(rosters[t] for t in group)), days, match_mode, limit)
+        lineups = _fetch(set().union(*(rosters[t] for t in group)), days, match_mode, limit,
+                         since, until)
         calls += 1
         if len(lineups) >= limit and len(group) > 1:
             half = len(group) // 2

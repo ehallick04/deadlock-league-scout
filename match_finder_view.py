@@ -1,5 +1,7 @@
 """match_finder_view.py - the Matches mode: a league team's custom games against other league teams."""
 
+import datetime
+
 import pandas as pd
 import streamlit as st
 
@@ -10,23 +12,60 @@ from teams import LEAGUE, TEAMS, divisions
 ANY = "Any league team"
 
 
+UTC = datetime.timezone.utc
+
+
+def _midnight(d):
+    return int(datetime.datetime(d.year, d.month, d.day, tzinfo=UTC).timestamp())
+
+
+def _window(container, prefix):
+    """
+    Days back, since a date, or a date range. -> {days, since, until, text},
+    or None while a range is half picked. Dates are UTC, like the tables.
+    """
+    how = container.segmented_control("Dates", ["Days back", "Since a date", "Date range"],
+                                      default="Days back", key=f"{prefix}_how")
+    today = datetime.datetime.now(UTC).date()
+    if how == "Since a date":
+        d = container.date_input("From (UTC)", today - datetime.timedelta(days=30),
+                                 max_value=today, key=f"{prefix}_since")
+        return {"days": None, "since": _midnight(d), "until": None, "text": f"since {d:%d %b %Y}"}
+    if how == "Date range":
+        picked = container.date_input("From - to (UTC)",
+                                      (today - datetime.timedelta(days=14), today),
+                                      max_value=today, key=f"{prefix}_range")
+        if not isinstance(picked, (tuple, list)) or len(picked) < 2:
+            container.caption("Pick an end date too.")
+            return None
+        a, b = sorted(picked[:2])
+        return {"days": None, "since": _midnight(a),
+                "until": _midnight(b + datetime.timedelta(days=1)) - 1,
+                "text": f"from {a:%d %b} to {b:%d %b %Y}"}
+    days = int(container.number_input("Days to look back", 1, 365, 30, key=f"{prefix}_days"))
+    return {"days": days, "since": None, "until": None, "text": f"in the last {days} days"}
+
+
 @st.cache_data(ttl=1800, show_spinner="Looking through custom games...")
-def _search(team, opponent, days, min_each):
-    return head_to_head.search(team, TEAMS, opponent=opponent, days=days, min_each=min_each)
+def _search(team, opponent, days, since, until, min_each):
+    return head_to_head.search(team, TEAMS, opponent=opponent, days=days, min_each=min_each,
+                               since=since, until=until)
 
 
 def _result(won):
     return "W" if won else ("L" if won is False else "?")
 
 
-def _scan(days, min_each, progress=None):
+def _scan(window, min_each, progress=None):
     """Scan once per session per setting; the progress bar can't live in st.cache_data."""
     done = st.session_state.setdefault("ml_scans", {})
-    if (days, min_each) not in done:
+    key = (window["days"], window["since"], window["until"], min_each)
+    if key not in done:
         league = {t: TEAMS[t] for t in LEAGUE}
-        done[(days, min_each)] = head_to_head.scan(league, days=days, min_each=min_each,
-                                                   progress=progress)
-    return done[(days, min_each)]
+        done[key] = head_to_head.scan(league, days=window["days"], min_each=min_each,
+                                      since=window["since"], until=window["until"],
+                                      progress=progress)
+    return done[key]
 
 
 def render():
@@ -51,16 +90,19 @@ def render():
     pool = names if div == "Any" else [n for n in names if TEAMS[n].get("division") == div]
     team = c1.selectbox("Team", pool, index=None, placeholder="Pick a team", key="mf_team")
     opponent = c2.selectbox("Against", [ANY] + [n for n in names if n != team], key="mf_opp")
-    days = c2.number_input("Days to look back", 1, 90, 30, key="mf_days")
+    window = _window(c2, "mf")
     min_each = st.slider("Players from each roster needed on their side", 3, 6, 4, key="mf_min",
                          help="4 lets one or two stand-ins through. 6 means full rosters only.")
 
     if not team:
         st.info("Pick a team to see its league games.")
         return
+    if window is None:
+        return
 
     try:
-        rows = _search(team, None if opponent == ANY else opponent, int(days), min_each)
+        rows = _search(team, None if opponent == ANY else opponent, window["days"],
+                       window["since"], window["until"], min_each)
     except Exception as e:
         st.error(f"The API request failed: {e}")
         return
@@ -68,7 +110,7 @@ def render():
     if not rows:
         st.info(f"No custom games found between {_safe(team)} and "
                 f"{_safe(opponent if opponent != ANY else 'another league team')} "
-                f"in the last {days} days.")
+                f"{window['text']}.")
         st.caption("Players who hide their match history don't show up, and games "
                    "on accounts that aren't in rosters.json are missed.")
         return
@@ -111,19 +153,22 @@ def render():
 
 def render_league():
     c1, c2 = st.columns(2)
-    days = c1.number_input("Days to look back", 1, 90, 30, key="ml_days")
+    window = _window(c1, "ml")
     min_each = c2.slider("Players from each roster needed on their side", 3, 6, 4, key="ml_min")
-    if not st.button("Scan the whole league", type="primary",
-                     help="About 20 API requests; takes 1-3 minutes.") \
-            and not st.session_state.get("ml_ran"):
-        st.info(f"Checks every team's custom games against all {len(LEAGUE)} league "
-                "rosters and lists each game once.")
+    if window is None:
         return
-    st.session_state["ml_ran"] = True
+    clicked = st.button("Scan the whole league", type="primary",
+                        help="About 20 API requests; takes 1-3 minutes.")
+    key = (window["days"], window["since"], window["until"], min_each)
+    if not clicked and key not in st.session_state.get("ml_scans", {}):
+        # a new date window waits for the button rather than starting a 3-minute scan
+        st.info(f"Checks every team's custom games {window['text']} against all "
+                f"{len(LEAGUE)} league rosters and lists each game once.")
+        return
 
     bar = st.progress(0.0, text="Scanning...")
     try:
-        games = _scan(int(days), min_each,
+        games = _scan(window, min_each,
                       progress=lambda d, t: bar.progress(d / t, text=f"{d}/{t} teams"))
     except Exception as e:
         bar.empty()
