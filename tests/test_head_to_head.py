@@ -212,3 +212,24 @@ def test_a_best_of_7_longer_than_the_gap_stays_one_set():
     games = [_g(i, "Alpha", "Bravo", "Alpha" if i % 2 else "Bravo", int(i * 1.2 * H)) for i in range(7)]
     s = h2h.group_sets(games)
     assert len(s) == 1 and s[0]["games"] == 7 and s[0]["score"] == "3-4"
+
+
+def test_hero_pool_counts_a_teams_picks_and_record():
+    games = h2h.dedupe(h2h.find_matches(
+        [_match(1, A, B, winner=0, start=T0), _match(2, B, A, winner=0, start=T0 + H)],
+        "Alpha", ROSTERS))
+    pool = {h["hero"]: h for h in h2h.hero_pool(games, "Alpha")}
+    assert set(pool) == {f"h{i}" for i in A}
+    assert (pool["h1"]["games"], pool["h1"]["wins"], pool["h1"]["losses"]) == (2, 1, 1)
+    assert pool["h1"]["players"] == {"1": 2}
+    everyone = h2h.hero_pool(games)
+    assert sum(h["games"] for h in everyone) == 24 and len(everyone) == 12
+
+
+def test_player_heroes_puts_stand_ins_last():
+    side1 = [1, 2, 3, 4, 5, 99]
+    games = h2h.dedupe(h2h.find_matches([_match(1, side1, B, winner=1, start=T0)], "Alpha", ROSTERS))
+    rows = h2h.player_heroes(games, "Alpha")
+    assert len(rows) == 6 and rows[-1]["player"] == "99" and rows[-1]["stand_in"]
+    assert all(r["losses"] == 1 and r["wins"] == 0 for r in rows)
+    assert h2h.who(h2h.hero_pool(games, "Alpha")[0]["players"]) == "1 (1)"

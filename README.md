@@ -13,7 +13,9 @@ Live: https://deadlock-league-scout.streamlit.app
   both lineups, and exports to CSV. Dates can be days back, since a date, or a
   date range (UTC). Switch Show to **Sets** to group back-to-back games between
   the same two teams (no other game in between, next game within 5 hours of the last) into
-  one set; whoever wins more games takes it, equal wins is a draw. "Whole league" scans every team at once
+  one set; whoever wins more games takes it, equal wins is a draw. **Heroes**
+  shows which heroes a team played, its record on each and who played them,
+  plus a per-player breakdown. "Whole league" scans every team at once
   (1-3 minutes) and lists each game once, same-division games by default
   since cross-division ones are usually scrims.
 - **Standings** - every league team ranked by its players' average rank.
@@ -42,6 +44,7 @@ Tests: `.venv/bin/pip install pytest && .venv/bin/python -m pytest -q tests`
 .venv/bin/python scan_league.py --days 7 --same-division
 .venv/bin/python scan_league.py --since 2026-11-01 --until 2026-11-15
 .venv/bin/python scan_league.py --sets --out league_sets.csv
+.venv/bin/python scan_league.py --heroes --out league_heroes.csv
 ```
 
 ## Updating rosters

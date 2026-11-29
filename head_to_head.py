@@ -8,6 +8,7 @@ stand-in or a missing player doesn't hide it.
 import datetime
 import time
 import urllib.error
+from collections import Counter
 
 from deadlock import CUSTOMS_ONLY, bulk_lineups, resolve_winner, winner_offset
 
@@ -151,6 +152,8 @@ def dedupe(found, teams=None):
             "stand_ins": ", ".join(p["player"] for p in la + lb if not p["on_roster"]),
             "team_a_heroes": ", ".join(f"{p['player']}: {p['hero']}" for p in la),
             "team_b_heroes": ", ".join(f"{p['player']}: {p['hero']}" for p in lb),
+            "lineup_a": la,
+            "lineup_b": lb,
         }
     return sorted(games.values(), key=lambda g: g["start_time"] or 0, reverse=True)
 
@@ -247,3 +250,49 @@ def team_view(sets, team):
                     "team_score": f"{mine}-{theirs}",
                     "result": "W" if mine > theirs else "L" if theirs > mine else "D"})
     return out
+
+
+def _sides(g, team=None):
+    """(team, lineup) for each side of a dedupe() row, or just `team`'s side."""
+    for t, lineup in ((g["team_a"], g.get("lineup_a")), (g["team_b"], g.get("lineup_b"))):
+        if lineup and (team is None or t == team):
+            yield t, lineup
+
+
+def hero_pool(games, team=None):
+    """
+    Heroes picked in these dedupe() rows, most picked first. team=None counts
+    every side. players / teams are Counters of who picked it.
+    """
+    pool = {}
+    for g in games:
+        for t, lineup in _sides(g, team):
+            for p in lineup:
+                h = pool.setdefault(p["hero"], {"hero": p["hero"], "games": 0, "wins": 0, "losses": 0,
+                                                "players": Counter(), "teams": Counter()})
+                h["games"] += 1
+                h["wins"] += g["winner"] == t
+                h["losses"] += bool(g["winner"]) and g["winner"] != t
+                h["players"][p["player"]] += 1
+                h["teams"][t] += 1
+    return sorted(pool.values(), key=lambda h: (-h["games"], h["hero"].lower()))
+
+
+def player_heroes(games, team):
+    """One row per player and hero on `team`'s side. Roster players first."""
+    rows = {}
+    for g in games:
+        for t, lineup in _sides(g, team):
+            for p in lineup:
+                r = rows.setdefault((p["player"], p["hero"]), {
+                    "player": p["player"], "hero": p["hero"], "stand_in": not p["on_roster"],
+                    "games": 0, "wins": 0, "losses": 0})
+                r["games"] += 1
+                r["wins"] += g["winner"] == t
+                r["losses"] += bool(g["winner"]) and g["winner"] != t
+    return sorted(rows.values(), key=lambda r: (r["stand_in"], r["player"].lower(), -r["games"]))
+
+
+def who(counter, top=None):
+    """Counter -> 'Ana (3), Bo (1)'."""
+    return ", ".join(f"{n} ({c})" for n, c in counter.most_common(top))

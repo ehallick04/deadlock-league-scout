@@ -125,6 +125,9 @@ def render():
     if show == "Sets":
         _team_sets(team, rows)
         return
+    if show == "Heroes":
+        _team_heroes(team, head_to_head.dedupe(rows, TEAMS))
+        return
 
     wins = sum(r["won"] is True for r in rows)
     losses = sum(r["won"] is False for r in rows)
@@ -137,6 +140,8 @@ def render():
         "Date (UTC)": r["date"],
         "Against": r["opponent"],
         "Result": _result(r["won"]),
+        "Heroes": _heroes(r["lineup"]),
+        "Their heroes": _heroes(r["opponent_lineup"]),
         "Roster on side": f"{r['team_count']} / {r['opponent_count']}",
         "Match ID": str(r["match_id"]),
     } for r in rows])
@@ -164,10 +169,71 @@ def render():
 
 def _show(key):
     return st.segmented_control(
-        "Show", ["Games", "Sets"], default="Games", key=key,
+        "Show", ["Games", "Sets", "Heroes"], default="Games", key=key,
         help="A set is back-to-back games between the same two teams with no other game "
              "in between (next game within 5 hours of the last). Whoever wins more games takes the set; "
-             "equal wins is a draw.") or "Games"
+             "equal wins is a draw. Heroes sums up who played what.") or "Games"
+
+
+def _heroes(lineup):
+    return ", ".join(p["hero"] for p in lineup or [])
+
+
+def _record(r):
+    return f"{r['wins']}-{r['losses']}"
+
+
+def _team_heroes(team, games):
+    pool = head_to_head.hero_pool(games, team)
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Games", len(games))
+    m2.metric("Heroes played", len(pool))
+    m3.metric("Most played", pool[0]["hero"] if pool else "-")
+    heroes = pd.DataFrame([{
+        "Hero": h["hero"],
+        "Games": h["games"],
+        "Record": _record(h),
+        "Played by": head_to_head.who(h["players"]),
+    } for h in pool])
+    st.dataframe(heroes, hide_index=True)
+    st.download_button("Download heroes (CSV)", heroes.to_csv(index=False).encode(),
+                       file_name=f"{team.replace(' ', '_').lower()}_heroes.csv", mime="text/csv")
+
+    st.subheader("By player")
+    players = pd.DataFrame([{
+        "Player": r["player"],
+        "Hero": r["hero"],
+        "Games": r["games"],
+        "Record": _record(r),
+        "Stand-in": "yes" if r["stand_in"] else "",
+    } for r in head_to_head.player_heroes(games, team)])
+    st.dataframe(players, hide_index=True)
+    st.download_button("Download by player (CSV)", players.to_csv(index=False).encode(),
+                       file_name=f"{team.replace(' ', '_').lower()}_player_heroes.csv",
+                       mime="text/csv")
+    st.caption("Records are small samples; a 2-0 hero is two games, not a pocket pick.")
+
+
+def _league_heroes(games):
+    teams = sorted({g["team_a"] for g in games} | {g["team_b"] for g in games}, key=str.lower)
+    pick = st.selectbox("Team", ["All teams"] + teams, key="ml_hero_team")
+    if pick != "All teams":
+        _team_heroes(pick, [g for g in games if pick in (g["team_a"], g["team_b"])])
+        return
+    pool = head_to_head.hero_pool(games)
+    m1, m2 = st.columns(2)
+    m1.metric("Games", len(games))
+    m2.metric("Heroes picked", len(pool))
+    table = pd.DataFrame([{
+        "Hero": h["hero"],
+        "Picks": h["games"],
+        "Record": _record(h),
+        "Teams": len(h["teams"]),
+        "Most by": head_to_head.who(h["teams"], 4),
+    } for h in pool])
+    st.dataframe(table, hide_index=True)
+    st.download_button("Download heroes (CSV)", table.to_csv(index=False).encode(),
+                       file_name="league_heroes.csv", mime="text/csv")
 
 
 def _ids(match_ids):
@@ -254,12 +320,16 @@ def render_league():
     same = f1.toggle("Same division only", value=True, key="ml_same",
                      help="League games are played within a division, so this drops most scrims.")
     div = f2.selectbox("Division", ["Any"] + divisions(), key="ml_div")
-    if _show("ml_show") == "Sets":
+    show = _show("ml_show")
+    if show == "Sets":
         _league_sets(games, same, div)
         return
     shown = [g for g in games
              if (not same or g["same_division"])
              and (div == "Any" or div in (g["division_a"], g["division_b"]))]
+    if show == "Heroes":
+        _league_heroes(shown)
+        return
 
     m1, m2, m3 = st.columns(3)
     m1.metric("Games", len(shown))
@@ -272,6 +342,8 @@ def render_league():
         "Team B": g["team_b"],
         "Winner": g["winner"],
         "Division": g["division_a"] if g["same_division"] else f"{g['division_a']} / {g['division_b']}",
+        "Team A heroes": _heroes(g.get("lineup_a")),
+        "Team B heroes": _heroes(g.get("lineup_b")),
         "Roster on side": f"{g['team_a_on_side']} / {g['team_b_on_side']}",
         "Stand-ins": g["stand_ins"],
         "Match ID": str(g["match_id"]),
@@ -280,6 +352,6 @@ def render_league():
         st.info("No games match these filters.")
         return
     st.dataframe(table, hide_index=True)
-    full = pd.DataFrame(shown).drop(columns=["start_time"], errors="ignore")
+    full = pd.DataFrame(shown).drop(columns=["start_time", "lineup_a", "lineup_b"], errors="ignore")
     st.download_button("Download all columns (CSV)", full.to_csv(index=False).encode(),
                        file_name="league_games.csv", mime="text/csv")

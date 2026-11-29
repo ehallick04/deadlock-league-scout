@@ -4,6 +4,7 @@
     .venv/bin/python scan_league.py --days 14 --min 5 --out games.csv
     .venv/bin/python scan_league.py --since 2026-11-01 --until 2026-11-15
     .venv/bin/python scan_league.py --sets --out league_sets.csv
+    .venv/bin/python scan_league.py --heroes --out league_heroes.csv
 
 Dates are UTC.
 """
@@ -17,6 +18,7 @@ from teams import LEAGUE, TEAMS
 
 SET_COLUMNS = ["date_utc", "team_a", "division_a", "team_b", "division_b", "same_division",
                "score", "winner", "games", "match_ids"]
+HERO_COLUMNS = ["team", "hero", "games", "wins", "losses", "players"]
 COLUMNS = ["match_id", "date_utc", "team_a", "division_a", "team_b", "division_b", "same_division", "winner",
            "team_a_on_side", "team_b_on_side", "stand_ins", "team_a_heroes", "team_b_heroes"]
 
@@ -43,6 +45,8 @@ def main(argv=None):
     ap.add_argument("--out", default="league_games.csv")
     ap.add_argument("--sets", action="store_true",
                     help="one row per set (back-to-back games, most wins takes it) instead of per game")
+    ap.add_argument("--heroes", action="store_true",
+                    help="one row per team and hero (games, wins, losses, who played it)")
     ap.add_argument("--same-division", action="store_true",
                     help="only games between teams in the same division (drops most scrims)")
     args = ap.parse_args(argv)
@@ -59,6 +63,14 @@ def main(argv=None):
     games = head_to_head.scan(league, days=args.days, min_each=args.min_each, progress=progress,
                               since=since, until=until)
     print()
+    if args.heroes:
+        kept = [g for g in games if g["same_division"] or not args.same_division]
+        teams = sorted({g["team_a"] for g in kept} | {g["team_b"] for g in kept}, key=str.lower)
+        rows = [dict(h, team=t, players=head_to_head.who(h["players"]))
+                for t in teams for h in head_to_head.hero_pool(kept, t)]
+        write_csv(rows, args.out, HERO_COLUMNS)
+        print(f"{len(rows)} team-hero rows from {len(kept)} games -> {args.out}")
+        return
     if args.sets:
         rows = [dict(x, match_ids=" ".join(map(str, x["match_ids"])), winner=x["winner"] or "draw")
                 for x in head_to_head.group_sets(games)]
