@@ -89,7 +89,7 @@ def require_access() -> None:
         return
 
     multi = [name for name in known if name]
-    st.title("Deadlock Scout")
+    st.title("Deadlock League Scout")
     st.caption("This app is private. Sign in to continue.")
 
     with st.form("gate"):

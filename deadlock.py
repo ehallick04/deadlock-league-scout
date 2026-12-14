@@ -1,15 +1,16 @@
 """deadlock.py - what the data MEANS. Ranks, heroes, players, win rates."""
 
-import math
 import os
 import re
 import time
 import urllib.error
 from collections import Counter
 
-from api import cache_info, clear_cache, get_json, get_cached
+from api import get_json, get_cached
 
-HEROES_FILE = "heroes.json"
+# Asset files sit next to this module, wherever it is run from.
+HERE = os.path.dirname(os.path.abspath(__file__))
+HEROES_FILE = os.path.join(HERE, "heroes.json")
 
 # Rank tiers in ascending order: rank 1 = Initiate ... rank 11 = Eternus.
 # Valve's own names are at /v1/assets/ranks if a patch ever renames these.
@@ -55,12 +56,6 @@ def parse_ids(items):
         for n in re.findall(r"\d{5,}", text):       # any account-id-looking number
             ids.append(int(n))
     return list(dict.fromkeys(ids))                 # de-duplicate, keep order
-
-
-def read_id_file(path):
-    """One id or URL per line (or space separated)."""
-    with open(path, encoding="utf-8") as f:
-        return parse_ids(f.read().split())
 
 
 # --------------------------------------------------------------- ranks
@@ -146,10 +141,6 @@ def playable_heroes(refresh=False):
             continue
         out.append(h)
     return out
-
-
-def playable_hero_ids(refresh=False):
-    return {h["id"] for h in playable_heroes(refresh)}
 
 
 def playable_hero_names(refresh=False):
@@ -839,7 +830,7 @@ def mirror_matches(compositions):
 
 # --------------------------------------------------------------- items
 
-ITEMS_FILE = "items.json"
+ITEMS_FILE = os.path.join(HERE, "items.json")
 
 PHASE_KEYS = ("column", "phase", "phase_index", "stage")
 ITEM_KEYS = ("item_id", "id", "upgrade_id", "ability_id")
@@ -1899,7 +1890,7 @@ def same_side_match_ids(participants, members, min_players=4, labels=None):
     return keep, counts, names
 
 
-# ---- team comps and hero matchups
+# ---- team comps
 
 def bulk_lineups(account_ids=(), days=DEFAULT_DAYS, match_mode=CUSTOMS_ONLY,
                  limit=1000, match_ids=(), labels=None, names=None,
@@ -2008,91 +1999,6 @@ def hero_combos(lineups, size=3, team=None, roster_only=True, min_games=2,
     return rows[:top]
 
 
-def hero_matchups(lineups, min_games=2, team=None, roster_only=False,
-                  top=60, alpha=0.05):
-    """
-    What shows up on the OTHER side when a hero is picked -- measured against
-    what pick rates alone would produce.
-    """
-    shift = winner_offset(lineups)
-    picks = Counter()          # sides on which each hero appeared
-    seen_sides = 0
-    pair = {}
-
-    for m in lineups:
-        sides = list(m["sides"].items())
-        if len(sides) < 2:
-            continue
-        for side, group in sides:
-            others = [g for s, g in sides if s != side]
-            enemy = [p for g in others for p in g]
-            mine = [p for p in group if p["is_roster"]] if roster_only \
-                else list(group)
-            if team and _side_team(mine) != team:
-                continue
-            champ = (None if shift is None or m["winner"] is None
-                     else resolve_winner(m["winner"] + shift, m["sides"]))
-            won = None if champ is None else (side == champ)
-
-            seen_sides += 1
-            for hero in {p["hero"] for p in mine}:
-                picks[hero] += 1
-                for foe in {p["hero"] for p in enemy}:
-                    row = pair.setdefault((hero, foe), {
-                        "hero": hero, "answer": foe, "games": 0, "wins": 0,
-                        "decided": 0})
-                    row["games"] += 1
-                    if won is not None:
-                        row["decided"] += 1
-                        row["wins"] += 1 if won else 0
-
-    rows = []
-    for (hero, answer), row in pair.items():
-        if row["games"] < min_games:
-            continue
-        seen = picks.get(hero, 0)
-        base = (picks.get(answer, 0) / seen_sides) if seen_sides else None
-        observed = row["games"] / seen if seen else None
-        row["picks"] = seen
-        row["answer_rate"] = round(observed * 100, 1) if observed is not None else None
-        row["expected_rate"] = round(base * 100, 1) if base is not None else None
-        row["excess"] = (round((observed - base) * 100, 1)
-                         if None not in (observed, base) else None)
-        # binomial test of `games` hits in `seen` tries against the baseline
-        if base and 0 < base < 1 and seen:
-            se = math.sqrt(base * (1 - base) / seen)
-            z = (observed - base) / se if se else 0.0
-            row["z"] = round(z, 2)
-            row["p"] = 2.0 * 0.5 * math.erfc(abs(z) / math.sqrt(2))
-        else:
-            row["z"], row["p"] = None, None
-        row["win_rate"] = (round(row["wins"] / row["decided"] * 100, 1)
-                           if row["decided"] else None)
-        rows.append(row)
-
-    _bh(rows, alpha)
-    rows.sort(key=lambda r: (-(r["excess"] or 0), -r["games"]))
-    return rows[:top]
-
-
-def _bh(rows, alpha=0.05):
-    """Benjamini-Hochberg, so a table of thousands of pairings stays honest."""
-    scored = sorted((r for r in rows if r.get("p") is not None),
-                    key=lambda r: r["p"])
-    n = len(scored)
-    cutoff = 0
-    for i, r in enumerate(scored, 1):
-        if r["p"] <= alpha * i / n:
-            cutoff = i
-    for i, r in enumerate(scored, 1):
-        r["q"] = min(1.0, r["p"] * n / i)
-        r["significant"] = i <= cutoff
-    for r in rows:
-        r.setdefault("q", None)
-        r.setdefault("significant", False)
-    return rows
-
-
 def lineup_teams(lineups, roster_only=True):
     """Every side label present, for a picker."""
     seen = Counter()
@@ -2107,7 +2013,7 @@ def lineup_teams(lineups, roster_only=True):
 
 # ---- ranks: tier + subrank, the way the game shows them
 
-RANKS_FILE = "ranks.json"
+RANKS_FILE = os.path.join(HERE, "ranks.json")
 SUBRANKS = (1, 2, 3, 4, 5, 6)
 
 
@@ -2152,377 +2058,3 @@ def badge_label(badge, tiers=None):
     tier, subrank = divmod(int(badge), 10)
     name = tiers.get(tier, f"tier {tier}")
     return f"{name} {subrank}" if subrank else name
-
-
-def rank_choices(refresh=False):
-    """[(label, badge)] every rank and subrank, lowest first -- for a picker."""
-    tiers = rank_tiers(refresh)
-    return [(f"{name} {sub}", badge_for(tier, sub))
-            for tier, name in tiers.items() for sub in SUBRANKS]
-
-
-def hero_swaps(lineups, min_games=3, top=40):
-    """The pre-game swap window -- the only reactive mechanic in the game."""
-    moves = Counter()
-    swapped_from = Counter()
-    total_players = swaps_seen = known = 0
-
-    for m in lineups:
-        for group in m["sides"].values():
-            for p in group:
-                total_players += 1
-                if p.get("pregame_hero_id"):
-                    known += 1
-                if p.get("swapped"):
-                    swaps_seen += 1
-                    moves[(p["pregame_hero"], p["hero"])] += 1
-                    swapped_from[p["pregame_hero"]] += 1
-
-    rows = []
-    for (src, dst), count in moves.items():
-        if count < min_games:
-            continue
-        away = swapped_from.get(src, 0)
-        rows.append({"from": src, "to": dst, "count": count,
-                     "share": round(count / away * 100, 1) if away else None})
-    rows.sort(key=lambda r: -r["count"])
-
-    summary = {
-        "players_seen": total_players,
-        "with_pregame_data": known,
-        "swaps": swaps_seen,
-        "swap_rate": round(swaps_seen / known * 100, 1) if known else None,
-        "into": [{"hero": h, "count": n}
-                 for h, n in Counter(r for _, r in moves.elements()).most_common(10)],
-        "out_of": [{"hero": h, "count": n}
-                   for h, n in swapped_from.most_common(10)],
-    }
-    return rows[:top], summary
-
-
-# ---- soft bans: taking a hero, then dropping it before the game starts
-
-# Swapping is a ranked-only mechanic. In unranked a player is stuck with the
-# hero they locked, so any pregame/final difference there is a data artifact
-# rather than a decision, and mixing the two would pollute the rate.
-SWAP_MODES = ("ranked",)
-
-
-def swap_eligible(lineups, modes=SWAP_MODES):
-    """
-    (eligible lineups, skipped count). A lineup with no match_mode is kept --
-    better to include an unknown than to silently drop most of the data.
-    """
-    keep, skipped = [], 0
-    for m in lineups:
-        mode = (m.get("match_mode") or "").lower()
-        if mode and modes and mode not in modes:
-            skipped += 1
-            continue
-        keep.append(m)
-    return keep, skipped
-
-
-def hero_strength(lineups, modes=None):
-    """How each hero actually does, from the same lineups."""
-    if modes:
-        lineups, _ = swap_eligible(lineups, modes)
-    shift = winner_offset(lineups)
-    played = Counter()
-    won = Counter()
-    decided = Counter()
-    sides_seen = 0
-
-    for m in lineups:
-        champ = (None if shift is None or m["winner"] is None
-                 else resolve_winner(m["winner"] + shift, m["sides"]))
-        for side, group in m["sides"].items():
-            sides_seen += 1
-            result = None if champ is None else (side == champ)
-            for p in group:
-                played[p["hero"]] += 1
-                if result is not None:
-                    decided[p["hero"]] += 1
-                    won[p["hero"]] += 1 if result else 0
-
-    out = {}
-    for hero, n in played.items():
-        d = decided.get(hero, 0)
-        out[hero] = {
-            "games": n,
-            "wins": won.get(hero, 0),
-            "win_rate": round(won.get(hero, 0) / d * 100, 1) if d else None,
-            "pick_rate": round(n / sides_seen * 100, 2) if sides_seen else None,
-        }
-    rates = [v["win_rate"] for v in out.values() if v["win_rate"] is not None]
-    out["_mean"] = {"win_rate": round(sum(rates) / len(rates), 1) if rates else None,
-                    "sides": sides_seen}
-    return out
-
-
-def soft_bans(lineups, min_locks=10, alpha=0.05, modes=SWAP_MODES,
-              triggers=None, strength=None, weak_margin=2.0):
-    """Heroes that get ASSIGNED and then dropped during the face-off phase."""
-    lineups, skipped = swap_eligible(lineups, modes)
-    if strength is None:
-        strength = hero_strength(lineups)
-    average = (strength.get("_mean") or {}).get("win_rate")
-
-    locked = Counter()
-    away = Counter()
-    destinations = {}
-    stuck = Counter()          # dropped, then played by nobody
-    by_mate = Counter()        # a teammate took it (they can see the swap)
-    by_enemy = Counter()       # an enemy took it (they cannot)
-    known = 0
-    impossible_mirrors = 0
-
-    for m in lineups:
-        sides = m["sides"]
-        final = {side: {p["hero"] for p in group} for side, group in sides.items()}
-        everyone = set().union(*final.values()) if final else set()
-
-        # heroes are unique match-wide, so the same hero on both sides means
-        # the data is off -- worth counting rather than silently trusting
-        seen = [h for group in final.values() for h in group]
-        if len(seen) != len(set(seen)):
-            impossible_mirrors += 1
-
-        for side, group in sides.items():
-            for p in group:
-                pre = p.get("pregame_hero")
-                if not pre:
-                    continue
-                known += 1
-                locked[pre] += 1
-                if not p.get("swapped"):
-                    continue
-                away[pre] += 1
-                destinations.setdefault(pre, Counter())[p["hero"]] += 1
-
-                if pre not in everyone:
-                    stuck[pre] += 1
-                elif pre in final.get(side, set()):
-                    by_mate[pre] += 1
-                else:
-                    by_enemy[pre] += 1
-
-    overall = (sum(away.values()) / known) if known else 0.0
-
-    rows = []
-    for hero, n in locked.items():
-        if n < min_locks:
-            continue
-        gone = away.get(hero, 0)
-        rate = gone / n
-        dests = destinations.get(hero, Counter())
-        top_hero, top_n = (dests.most_common(1)[0] if dests else ("", 0))
-
-        z = p = None
-        if overall and 0 < overall < 1 and n:
-            se = math.sqrt(overall * (1 - overall) / n)
-            z = (rate - overall) / se if se else 0.0
-            p = 2.0 * 0.5 * math.erfc(abs(z) / math.sqrt(2))
-
-        rows.append({
-            "hero": hero,
-            "locked": n,
-            "kept": n - gone,
-            "swapped_away": gone,
-            "away_rate": round(rate * 100, 1),
-            "excess": round((rate - overall) * 100, 1),
-            "top_destination": top_hero,
-            "top_share": round(top_n / gone * 100, 1) if gone else None,
-            "destinations": len(dests),
-            "hero_win_rate": (strength.get(hero) or {}).get("win_rate"),
-            "hero_games": (strength.get(hero) or {}).get("games", 0),
-            "denial_stuck": stuck.get(hero, 0),
-            "stuck_rate": round(stuck.get(hero, 0) / gone * 100, 1) if gone else None,
-            "taken_by_teammate": by_mate.get(hero, 0),
-            "taken_by_enemy": by_enemy.get(hero, 0),
-            "z": round(z, 2) if z is not None else None,
-            "p": p,
-        })
-
-    _bh(rows, alpha)
-
-    by_hero = {}
-    for t in (triggers or []):
-        if not (t.get("significant") and t.get("excess", 0) > 0):
-            continue
-        rest = (t.get("rate_unseen") or 0) / 100.0
-        n_rest = max(1, t.get("locks_when_seen", 0))
-        se = math.sqrt(overall * (1 - overall) / n_rest) if 0 < overall < 1 else 0
-        still_high = bool(se) and (rest - overall) / se > 2
-        if still_high:
-            continue                      # dropped anyway; not a reaction
-        best = by_hero.get(t["hero"])
-        if not best or t["excess"] > best["excess"]:
-            by_hero[t["hero"]] = t
-
-    for r in rows:
-        trigger = by_hero.get(r["hero"])
-        r["trigger"] = trigger["trigger"] if trigger else ""
-        r["trigger_excess"] = trigger["excess"] if trigger else None
-
-        wr = r["hero_win_rate"]
-        weak = (average is not None and wr is not None
-                and wr < average - weak_margin)
-        strong = (average is not None and wr is not None
-                  and wr > average + weak_margin)
-
-        # drop rate against strength, since the two together say more than
-        # either alone
-        if r["away_rate"] >= (overall * 100) and weak:
-            r["quadrant"] = "unwanted and weak"
-        elif r["away_rate"] >= (overall * 100) and strong:
-            r["quadrant"] = "strong but refused"
-        elif weak:
-            r["quadrant"] = "kept but weak"
-        elif strong:
-            r["quadrant"] = "kept and strong"
-        else:
-            r["quadrant"] = "middling"
-
-        if not r["significant"] or r["excess"] <= 0:
-            r["reads_as"] = ""
-        elif wr is None:
-            # cannot tell avoidance from denial without knowing if the hero
-            # is any good, so say that rather than guess
-            r["reads_as"] = "refused (strength unknown)"
-        elif trigger:
-            r["reads_as"] = f"counter-swap vs {trigger['trigger']}"
-        elif weak:
-            # nobody needs to deny a hero nobody wants: this is a player
-            # refusing a bad hero, not a ban
-            r["reads_as"] = "avoided (weak hero)"
-        elif r["top_share"] is not None and r["top_share"] >= 50:
-            r["reads_as"] = f"swap to {r['top_destination']}"
-        elif (strong and r["stuck_rate"] is not None
-              and r["stuck_rate"] >= 80 and r["destinations"] >= 3):
-            # strong hero, given up anyway, and it stayed out of the game --
-            # the only shape a deliberate denial can take
-            r["reads_as"] = "possible soft ban"
-        else:
-            r["reads_as"] = "refused assignment"
-
-    rows.sort(key=lambda r: -r["away_rate"])
-    total_gone = sum(away.values())
-    summary = {
-        "players_with_pregame": known,
-        "overall_away_rate": round(overall * 100, 1) if known else None,
-        "matches_used": len(lineups),
-        "matches_skipped_not_swappable": skipped,
-        "drops": total_gone,
-        "denials_held": sum(stuck.values()),
-        "picked_up_by_teammate": sum(by_mate.values()),
-        "picked_up_by_enemy": sum(by_enemy.values()),
-        "duplicate_hero_matches": impossible_mirrors,
-        "average_win_rate": average,
-        "avoided_weak": [r["hero"] for r in rows
-                         if r["reads_as"] == "avoided (weak hero)"],
-        "soft_bans": [r["hero"] for r in rows
-                      if r["reads_as"] == "possible soft ban"],
-        "most_refused": [r["hero"] for r in rows[:5] if r["excess"] > 0],
-    }
-    return rows, summary
-
-
-def counter_swaps(lineups, min_locks=20, alpha=0.05, modes=SWAP_MODES):
-    """Drops that depend on what the ENEMY loaded in with."""
-    lineups, _ = swap_eligible(lineups, modes)
-
-    seen_locks, seen_drops = Counter(), Counter()
-    base_locks, base_drops = Counter(), Counter()
-
-    for m in lineups:
-        sides = m["sides"]
-        # what each side could SEE of the other: heroes as loaded in
-        visible = {}
-        for side, group in sides.items():
-            visible[side] = {p.get("pregame_hero") or p["hero"] for p in group}
-
-        for side, group in sides.items():
-            enemy_view = set()
-            for other, heroes in visible.items():
-                if other != side:
-                    enemy_view |= heroes
-            for p in group:
-                pre = p.get("pregame_hero")
-                if not pre:
-                    continue
-                dropped = bool(p.get("swapped"))
-                base_locks[pre] += 1
-                if dropped:
-                    base_drops[pre] += 1
-                for foe in enemy_view:
-                    seen_locks[(pre, foe)] += 1
-                    if dropped:
-                        seen_drops[(pre, foe)] += 1
-
-    rows = []
-    for (hero, foe), n in seen_locks.items():
-        if n < min_locks:
-            continue
-        total_n = base_locks.get(hero, 0)
-        total_d = base_drops.get(hero, 0)
-        d = seen_drops.get((hero, foe), 0)
-        other_n, other_d = total_n - n, total_d - d
-        if other_n < min_locks:
-            continue
-        rate_seen = d / n
-        rate_unseen = other_d / other_n
-        pooled = (d + other_d) / (n + other_n)
-        se = math.sqrt(pooled * (1 - pooled) * (1 / n + 1 / other_n)) \
-            if 0 < pooled < 1 else 0
-        z = (rate_seen - rate_unseen) / se if se else 0.0
-        rows.append({
-            "hero": hero, "trigger": foe,
-            "locks_when_seen": n, "drops_when_seen": d,
-            "rate_seen": round(rate_seen * 100, 1),
-            "rate_unseen": round(rate_unseen * 100, 1),
-            "excess": round((rate_seen - rate_unseen) * 100, 1),
-            "z": round(z, 2),
-            "p": 2.0 * 0.5 * math.erfc(abs(z) / math.sqrt(2)),
-        })
-
-    _bh(rows, alpha)
-    rows.sort(key=lambda r: -r["excess"])
-    return rows
-
-
-def strength_from_baselines(baselines, names=None):
-    """
-    Turn id-keyed hero stats from /v1/analytics/hero-stats into the name-keyed
-    shape the drop analysis wants.
-    """
-    names = names or {}
-    out = {}
-    for hero_id, entry in (baselines or {}).items():
-        name = names.get(hero_id)
-        if not name:
-            continue
-        out[name] = {"games": entry.get("matches", 0),
-                     "wins": entry.get("wins", 0),
-                     "win_rate": entry.get("win_rate"),
-                     "pick_rate": None}
-    rates = [v["win_rate"] for v in out.values() if v["win_rate"] is not None]
-    out["_mean"] = {"win_rate": round(sum(rates) / len(rates), 1) if rates
-                    else None, "sides": None}
-    return out
-
-
-def drop_report(lineups, min_locks=20, alpha=0.05, modes=SWAP_MODES,
-                strength=None):
-    """
-    Both halves reconciled: which heroes get dropped, and whether each drop is
-    unconditional (a denial) or triggered by what the enemy loaded in with (a
-    reaction).
-    """
-    triggers = counter_swaps(lineups, min_locks=min_locks, alpha=alpha,
-                             modes=modes)
-    rows, summary = soft_bans(lineups, min_locks=min_locks, alpha=alpha,
-                              modes=modes, triggers=triggers,
-                              strength=strength)
-    summary["counter_swaps"] = sum(1 for t in triggers if t["significant"])
-    return rows, summary, triggers

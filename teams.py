@@ -7,7 +7,6 @@ TEAMS = {}                                # every team comes from rosters.json
 
 REGIONS = ["NA", "EU"]
 
-PINNED = set(TEAMS)                       # hand-maintained, never overwritten
 ROSTERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             "rosters.json")
 
@@ -23,7 +22,7 @@ def _load_rosters(path=ROSTERS_FILE):
     loaded = {}
     for name, info in (data.get("teams") or {}).items():
         players = {k: int(v) for k, v in (info.get("players") or {}).items()}
-        if not players or name in PINNED:
+        if not players:
             continue
         loaded[name] = {
             "region": info.get("region") or "",
@@ -69,7 +68,7 @@ def info(name):
         return None
     return {"team": name, "region": t.get("region", ""),
             "division": t.get("division", ""), "team_id": t.get("team_id", 0),
-            "pinned": name in PINNED, "players": dict(t["players"]),
+            "players": dict(t["players"]),
             "roles": dict(t.get("roles") or {})}
 
 
@@ -86,8 +85,6 @@ def roster(selection):
     """
     if selection == "All":
         names = team_names()
-    elif selection == "All (pinned)":
-        names = sorted(PINNED, key=str.lower)
     elif selection in REGIONS:
         names = team_names(selection)
     elif selection in TEAMS:
@@ -123,25 +120,12 @@ def roster_many(selections):
     return ids, labels
 
 
-def choices(include_league=False):
-    """
-    Everything you can pick, in menu order. The league teams are left out
-    unless asked for -- 180 entries do not belong in a menu; use search().
-    """
-    pinned = sorted(PINNED, key=str.lower)
-    if not include_league:
-        return ["All (pinned)", *REGIONS, *pinned]
-    return ["All", "All (pinned)", *REGIONS, *divisions(),
-            *sorted(TEAMS, key=str.lower)]
-
-
 def find_player(account_id):
     """
     Is this account on any roster? -> {"ign", "team", "region"} or None. Used
     to recognise a sub who is themselves a pro on another team.
     """
-    for team in list(PINNED) + [t for t in TEAMS if t not in PINNED]:
-        entry = TEAMS[team]
+    for team, entry in TEAMS.items():
         for ign, aid in entry["players"].items():
             if aid == account_id:
                 return {"ign": ign, "team": team,

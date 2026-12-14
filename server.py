@@ -121,39 +121,6 @@ last_sample = {"min_badge": None, "frame_badge": None, "count": 0,
                "from": "", "to": ""}
 
 
-def sample_note(asked_badge=0):
-    """What the sample actually was, when that differs from what was asked."""
-    floor = last_sample.get("min_badge")
-    if floor is None:
-        return None
-    asked = int(asked_badge or 0)
-    window = ""
-    if last_sample.get("from") and last_sample.get("to"):
-        window = (f" They run {last_sample['from']} to {last_sample['to']}, "
-                  f"which is the whole window this sample covers.")
-    if floor > asked:
-        return (f"These are the {last_sample['count']:,} matches the shared "
-                f"store holds, and the lowest average badge among them is "
-                f"{floor} - not the floor you asked for. The sweep has only "
-                f"reached that far down, so read this as that skill band "
-                f"rather than the whole ladder.{window}")
-    if window:
-        return None
-    return None
-
-
-def sample_line():
-    """A short description of the sample behind the current numbers."""
-    frame = last_sample.get("frame_badge")
-    if frame is None or not last_sample.get("count"):
-        return None
-    span = ""
-    if last_sample.get("from") and last_sample.get("to"):
-        span = f" · {last_sample['from']} to {last_sample['to']}"
-    return (f"Drawn from the badge {frame}+ sweep: "
-            f"{last_sample['count']:,} matches{span}")
-
-
 def _as_list(value):
     if value in (None, "", []):
         return None
@@ -305,36 +272,3 @@ def status():
 
 # --------------------------------------------------------------- players
 
-def find_players(badge, spread=10, days=14, match_mode="ranked",
-                 min_games=10, min_games_per_week=0.0,
-                 sort_by="shrunk_win_rate", limit=50, pool_limit=2000,
-                 include_names=True, include_ranks=True,
-                 own_rank_in_band=True, rank_check_limit=600,
-                 regions=None):
-    """Active players in a badge band, ranked by what the data can support."""
-    return _post("/players/find", {
-        "badge": int(badge), "spread": int(spread), "days": int(days),
-        "match_mode": match_mode, "min_games": int(min_games),
-        "min_games_per_week": float(min_games_per_week),
-        "sort_by": sort_by, "limit": int(limit),
-        "pool_limit": int(pool_limit),
-        "include_names": bool(include_names),
-        "include_ranks": bool(include_ranks),
-        "own_rank_in_band": bool(own_rank_in_band),
-        "rank_check_limit": int(rank_check_limit),
-        # Inferred from the Steam profile's declared country -- region is not a
-        # field on any finished match, so it is the only thing available, and it
-        # is where the player says they live rather than where they queue.
-        "regions": list(regions) if regions else None,
-    }, token())
-
-
-def profile_players(account_ids, days=90, match_mode="ranked",
-                    include_history=True, include_names=True):
-    """The drill-down: top heroes, ranked win rate, activity and rank trajectory."""
-    return _post("/players/profile", {
-        "account_ids": [int(a) for a in account_ids][:25],
-        "days": int(days), "match_mode": match_mode,
-        "include_history": bool(include_history),
-        "include_names": bool(include_names),
-    }, token())

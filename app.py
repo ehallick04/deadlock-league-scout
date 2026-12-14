@@ -7,8 +7,7 @@ import streamlit as st
 
 from api import cache_info, clear_cache, export_cache, import_cache
 from deadlock import (
-    ABILITY_STYLES, DEFAULT_DAYS, DEFAULT_GAME_MODE,
-    DEFAULT_MATCH_MODE, WITH_CUSTOMS, ability_order, ability_rows,
+    ABILITY_STYLES, DEFAULT_DAYS, ability_order, ability_rows,
     ability_slots, build_report, build_summary, build_team_report, buy_order,
     buy_order_by_player, composition_counts, custom_match_ids, flatten,
     flow_edges, flow_rows, hero_totals, item_flow,
@@ -23,7 +22,7 @@ from roster_import import BOOKMARKLET, HARVESTER, find_teams, parse_any
 import store
 from teams import LEAGUE, TEAMS, divisions, roster_many
 
-st.set_page_config(page_title="Deadlock Scout", page_icon="🔒", layout="wide")
+st.set_page_config(page_title="Deadlock League Scout", page_icon="🔒", layout="wide")
 
 # anaconda's base env ships a broken pyarrow - say so instead of crashing later
 try:
@@ -241,8 +240,8 @@ gate.sign_out_button()
 try:
     import server as scout_server
     st.sidebar.caption(f"Data: {scout_server.status()}")
-except Exception as _server_error:      # never let a status line break the app
-    st.sidebar.caption(f"Data: direct (server status unavailable)")
+except Exception:      # never let a status line break the app
+    st.sidebar.caption("Data: direct (server status unavailable)")
 
 if mode == "Matches":
     import match_finder_view

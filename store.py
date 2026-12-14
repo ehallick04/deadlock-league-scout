@@ -1,6 +1,5 @@
 """store.py - a local SQLite copy of the matches you care about."""
 
-import json
 import os
 import sqlite3
 import sys
@@ -196,13 +195,6 @@ def status(conn=None):
             conn.close()
 
 
-def has_data(conn=None):
-    try:
-        return status(conn)["purchases"] > 0
-    except Exception:
-        return False
-
-
 def purchases(account_ids=(), days=None, labels=None, kind=None, conn=None,
               limit=200000):
     """
@@ -262,19 +254,6 @@ def purchases(account_ids=(), days=None, labels=None, kind=None, conn=None,
                 "won": None if r["won"] is None else bool(r["won"]),
             })
         return out
-    finally:
-        if close_after:
-            conn.close()
-
-
-def stored_players(conn=None):
-    """-> [{'account_id','matches'}] most games first."""
-    close_after = conn is None
-    conn = conn or connect()
-    try:
-        return [dict(r) for r in conn.execute(
-            "SELECT account_id, COUNT(*) AS matches FROM match_players "
-            "GROUP BY account_id ORDER BY matches DESC")]
     finally:
         if close_after:
             conn.close()
