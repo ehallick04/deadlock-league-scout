@@ -11,7 +11,7 @@ feature: new files, new tabs or options, and a row under "Common changes".
 | API calls | Only `api.py` talks to deadlock-api.com (`get_json`, with a disk cache under `cache/` and TTL rules). Finished matches are cached for good. |
 | API fields | `docs/API_REFERENCE.md` lists what each endpoint takes and returns, including the two encodings of match metadata. Read it instead of guessing; regenerate with `api_reference.py`. |
 | Server | `server.py` routes match metadata through deadlock-server **only** when `DEADLOCK_SERVER` is set. Unset means direct API, same behaviour. |
-| Meaning of data | `deadlock.py` turns raw responses into ranks, heroes, lineups, builds. Sides and winners go through `norm_side` / `resolve_winner` / `winner_offset`. |
+| Meaning of data | `deadlock.py` turns raw responses into ranks, heroes, lineups, builds. Match fields are read only through `match_body`, `match_players`, `side_of`, `player_won`, `winning_side`, `start_epoch` and `purchases`, which accept the two encodings in `docs/API_REFERENCE.md` and raise `UnexpectedResponse` on anything else. |
 | Ranks | Badge = tier × 10 + subrank (1–6). Average on ladder rungs (`team_ranks.position` / `badge_at`), never raw badges. |
 | Rosters | `rosters.json` (committed) is built by `build_rosters.py` from saved league pages; `teams.py` loads it into `TEAMS` / `LEAGUE`. |
 | Untrusted text | Player names go through `safe._safe` before reaching markdown. |
@@ -56,7 +56,7 @@ gate.py             Password gate (pbkdf2 hashes in secrets); `python gate.py` m
 safe.py             _safe(): escape markdown in player-controlled text.
 rosters.json        League teams and players (committed).
 run.sh              streamlit run app.py through .venv.
-tests/              test_head_to_head.py, test_team_ranks.py
+tests/              test_head_to_head.py, test_team_ranks.py, test_metadata.py
 .streamlit/secrets.toml.example   Optional server and password settings.
 ```
 
@@ -101,7 +101,10 @@ placed. Subs count only in the top-6 option. Places are competition ranking (1, 
   ranks, planted team strength is recovered (Kendall's tau), unranked and subs,
   thin teams, ties, divisions, reading `badge` not `rank`, roster building
   (empty pages, disbanded teams).
-- Tests use made-up rosters and lineups; nothing calls the API.
+- `test_metadata.py`: both match encodings read the same (sides, results, winner,
+  start time, purchases, lineups, build rows), unknown values raise, the store gets
+  Unix seconds, analytics responses must be lists.
+- Tests use made-up rosters, lineups and matches; nothing calls the API.
 
 ## 7. Deploying
 

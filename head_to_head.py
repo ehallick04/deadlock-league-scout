@@ -10,7 +10,7 @@ import time
 import urllib.error
 from collections import Counter
 
-from deadlock import CUSTOMS_ONLY, bulk_lineups, resolve_winner, winner_offset
+from deadlock import CUSTOMS_ONLY, bulk_lineups
 
 
 def player_index(teams):
@@ -52,14 +52,13 @@ def find_matches(lineups, team, rosters, opponents=None, min_each=4, index=None)
     pool = {t: ids for t, ids in rosters.items()
             if t != team and (opponents is None or t in opponents)}
     index = index or {}
-    shift = winner_offset(lineups)
-    found = [r for r in (_check(m, team, own, pool, rosters, min_each, shift, index)
+    found = [r for r in (_check(m, team, own, pool, rosters, min_each, index)
                          for m in lineups) if r]
     found.sort(key=lambda r: r["start_time"] or 0, reverse=True)
     return found
 
 
-def _check(m, team, own, pool, rosters, min_each, shift, index):
+def _check(m, team, own, pool, rosters, min_each, index):
     sides = m["sides"]
     for side, group in sides.items():
         ours = [p for p in group if p["account_id"] in own]
@@ -72,9 +71,7 @@ def _check(m, team, own, pool, rosters, min_each, shift, index):
             opp = max(counts, key=counts.get)
             if counts[opp] < min_each:
                 continue
-            champ = None
-            if shift is not None and m.get("winner") is not None:
-                champ = resolve_winner(m["winner"] + shift, sides)
+            champ = m.get("winner")
             start = _epoch(m.get("start_time"))
             return {
                 "match_id": m["match_id"],
@@ -184,10 +181,9 @@ def scan(teams, days=30, min_each=4, batch=8, match_mode=CUSTOMS_ONLY, limit=100
             half = len(group) // 2
             queue[:0] = [group[:half], group[half:]]
             continue
-        shift = winner_offset(lineups)
         for t in group:
             pool = {o: ids for o, ids in rosters.items() if o != t}
-            found += [r for r in (_check(m, t, rosters[t], pool, rosters, min_each, shift, index)
+            found += [r for r in (_check(m, t, rosters[t], pool, rosters, min_each, index)
                                   for m in lineups) if r]
         done += len(group)
         if progress:

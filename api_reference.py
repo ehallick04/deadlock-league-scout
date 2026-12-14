@@ -41,6 +41,9 @@ FACTS = [
     "when `match_ids` are named. A custom game asked for by id comes back **404 No matches found** "
     "without `match_mode=private_lobby`.",
     "No players come back from `/v1/matches/metadata` unless `include_player_info=true`.",
+    "A player's `player_match_outcome` can also be `Penalized`, `PenalizedParty` or `NotScored` "
+    "(`3`, `4`, `5`; `0` is invalid): no result. Across 21,698 cached matches `team` was only ever `Team0`/`Team1` "
+    "and `winning_team` agreed with every player's own result.",
     "The two match endpoints encode the same facts differently (table below). Both number the "
     "sides the same way, so a winner never needs shifting to line up with a side.",
     "A 404 from `/v1/matches/metadata` means no matches matched, not a bad request.",

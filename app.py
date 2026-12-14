@@ -13,7 +13,7 @@ from deadlock import (
     flow_edges, flow_rows, hero_totals, item_flow,
     match_build_order, match_builds, match_builds_bulk, match_compositions,
     bulk_lineups, hero_combos, lineup_teams,
-    winner_offset, badge_label, metadata_report, mirror_matches,
+    badge_label, metadata_report, mirror_matches,
     parse_ids, phase_label, playable_hero_names,
     top_heroes_for,
     typical_builds,
@@ -883,7 +883,7 @@ with tab_comps:
                        "were left out. Raise the limit for the full picture.")
         st.caption(f"{len(lineups)} matches · sides seen: "
                    + ", ".join(found[:8]) if found else f"{len(lineups)} matches")
-        if winner_offset(lineups) is None:
+        if lineups and all(m["winner"] is None for m in lineups):
             st.warning("Match outcomes could not be matched to sides in this "
                        "data, so win rates are blank rather than shown as 0%.")
 

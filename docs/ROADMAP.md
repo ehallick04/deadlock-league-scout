@@ -15,6 +15,12 @@ Nothing in progress.
 None yet. The owner picks the next feature.
 
 ## Done
+- **2026-12-13 Read API fields instead of guessing:** `deadlock.py` reads the
+  fields in `docs/API_REFERENCE.md` and raises `UnexpectedResponse` on anything
+  else; `winner_offset` / `resolve_winner` are gone. Checked identical to the old
+  code on 21,588 cached matches and fresh item, flow and ability samples. Fixed on
+  the way: match comps now show date and length, and the local store saves
+  `start_time` as Unix seconds so its date filter works (re-sync old rows).
 - **2026-11-28 Cut down from deadlock-scout:** Teams report and Standings, rosters
   from `rosters.json`.
 - **2026-11-28 Match finder:** a team's custom games against other league teams,
@@ -32,11 +38,6 @@ None yet. The owner picks the next feature.
 - `app.py` is 1,370 lines: the Teams mode is still written inline with its eight
   tabs. Splitting it into `teams_view.py` like the other modes would make it easier
   to work on.
-- `deadlock.py` (about 2,060 lines, carried over from deadlock-scout) still reads
-  match data by trying several key names (`_pick`, `_walk_dicts`) and works out
-  the winner's numbering per batch (`winner_offset`). `docs/API_REFERENCE.md`
-  now pins down the real fields and both encodings, so these can read the known
-  field and fail loudly on anything else.
 - The Objectives tab works only with `deadlock-server` configured.
 - Rosters are refreshed by hand (harvester in the sidebar, then `build_rosters.py`).
 - The branch is `master`, not `main`.

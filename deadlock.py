@@ -1,5 +1,6 @@
 """deadlock.py - what the data MEANS. Ranks, heroes, players, win rates."""
 
+import datetime
 import os
 import re
 import time
@@ -594,19 +595,11 @@ def build_team_report(account_ids, days=DEFAULT_DAYS, top=5, min_players=4,
     return all_players, meta
 
 
-def _walk_dicts(node):
-    """Yield every dict nested anywhere inside a JSON structure."""
-    if isinstance(node, dict):
-        yield node
-        for v in node.values():
-            yield from _walk_dicts(v)
-    elif isinstance(node, list):
-        for v in node:
-            yield from _walk_dicts(v)
-
-
-def match_participants(match_ids, limit=60, pause=0.05):
-    """-> {match_id: {account_id: {"hero_id": int|None, "team": int|None}}}"""
+def match_participants(match_ids, limit=60, pause=0.05, info=None):
+    """
+    -> {match_id: {account_id: {"hero_id": int|None, "team": 0|1|None}}}
+    Pass a dict as `info` to also get {match_id: {"start_time", "duration_s"}}.
+    """
     ids = list(match_ids)[:limit]
     if len(match_ids) > limit:
         print(f"  (only inspecting the first {limit} of {len(match_ids)} matches)")
@@ -618,17 +611,15 @@ def match_participants(match_ids, limit=60, pause=0.05):
         except urllib.error.HTTPError:
             continue
 
-        players = {}
-        for node in _walk_dicts(md):
-            aid = node.get("account_id")
-            if isinstance(aid, int) and aid > 0:
-                players[aid] = {
-                    "hero_id": node.get("hero_id"),
-                    "team": norm_side(node.get("team",
-                                               node.get("player_team"))),
-                }
+        players = {p["account_id"]: {"hero_id": p.get("hero_id"),
+                                     "team": side_of(p.get("team"))}
+                   for p in match_players(md)}
         if players:
             out[mid] = players
+        if info is not None:
+            body = match_body(md)
+            info[mid] = {"start_time": start_epoch(body.get("start_time")),
+                         "duration_s": body.get("duration_s")}
         time.sleep(pause)
     return out
 
@@ -670,16 +661,6 @@ def find_subs(participants, roster_ids, min_games=1):
 # Match compositions: who played what, on both sides
 # =====================================================================
 
-def _find_scalar(node, *names):
-    """First value in a nested structure whose key is one of `names`."""
-    for d in _walk_dicts(node):
-        for name in names:
-            v = d.get(name)
-            if isinstance(v, (int, float)) and not isinstance(v, bool):
-                return v
-    return None
-
-
 def match_compositions(match_ids, roster_ids=(), labels=None, limit=60,
                        name_lookup=True):
     """Full lineups for a set of matches."""
@@ -691,7 +672,8 @@ def match_compositions(match_ids, roster_ids=(), labels=None, limit=60,
     if len(match_ids) > limit:
         print(f"  (showing the first {limit} of {len(match_ids)} matches)")
 
-    participants = match_participants(ids)
+    times = {}
+    participants = match_participants(ids, info=times)
     names = hero_names()
 
     # which side won, learned from a roster player's own record
@@ -768,8 +750,8 @@ def match_compositions(match_ids, roster_ids=(), labels=None, limit=60,
 
         out.append({
             "match_id": mid,
-            "start_time": _find_scalar(players, "start_time"),
-            "duration_s": _find_scalar(players, "duration_s", "match_duration_s"),
+            "start_time": times.get(mid, {}).get("start_time"),
+            "duration_s": times.get(mid, {}).get("duration_s"),
             "winner": winner,
             "our_side": our_side,
             "roster_sides": roster_sides,
@@ -832,12 +814,6 @@ def mirror_matches(compositions):
 
 ITEMS_FILE = os.path.join(HERE, "items.json")
 
-PHASE_KEYS = ("column", "phase", "phase_index", "stage")
-ITEM_KEYS = ("item_id", "id", "upgrade_id", "ability_id")
-COUNT_KEYS = ("matches", "games", "count", "total")
-WIN_KEYS = ("wins", "win_count")
-RATE_KEYS = ("win_rate", "winrate")
-
 # analytics endpoints share one budget: 200 req/min per IP
 ANALYTICS_PAUSE = 0.35
 
@@ -850,39 +826,23 @@ def items(refresh=False):
 def item_names(refresh=False):
     """{item_id: name} covering both shop items and hero abilities."""
     out = {}
-    for it in _walk_dicts(items(refresh)):
-        iid = it.get("id")
+    for it in items(refresh):
         name = it.get("name") or it.get("class_name")
-        if isinstance(iid, int) and name:
-            out.setdefault(iid, name)
+        if name:
+            out.setdefault(it["id"], name)
     return out
 
 
-def _pick(node, keys, default=None):
-    """First present, non-None value among `keys`."""
-    for k in keys:
-        v = node.get(k)
-        if v is not None:
-            return v
-    return default
+def _win_rate(wins, games):
+    """Win rate as a percentage; the analytics endpoints send counts, not rates."""
+    return round(wins / games * 100, 1) if games else None
 
 
-def _win_rate(node, games, wins):
-    """Win rate as a percentage, however the endpoint expressed it."""
-    raw = _pick(node, RATE_KEYS)
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return round(raw * 100 if raw <= 1 else raw, 1)
-    if games:
-        return round((wins or 0) / games * 100, 1)
-    return None
-
-
-def _adjusted(node):
-    """adjusted_win_rate, normalised to a percentage. May be absent."""
-    raw = node.get("adjusted_win_rate")
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return round(raw * 100 if raw <= 1 else raw, 1)
-    return None
+def _list(raw, endpoint):
+    """Analytics responses are JSON arrays; anything else is a changed API."""
+    if not isinstance(raw, list):
+        raise UnexpectedResponse(f"{endpoint} sent {type(raw).__name__}, not a list")
+    return raw
 
 
 def mmss(seconds):
@@ -935,19 +895,9 @@ def buy_rows(raw, names=None, bucket=None):
         except Exception:
             hero_lookup = {}
 
-    nodes = raw if isinstance(raw, list) else None
-    if nodes is None:
-        nodes = [d for d in _walk_dicts(raw) if _pick(d, ITEM_KEYS) is not None]
-
     rows = []
-    for n in nodes:
-        if not isinstance(n, dict):
-            continue
-        item_id = _pick(n, ITEM_KEYS)
-        if item_id is None:
-            continue
-        games = _pick(n, COUNT_KEYS, 0) or 0
-        wins = _pick(n, WIN_KEYS) or 0
+    for n in _list(raw, "/v1/analytics/item-stats"):
+        item_id, games, wins = n["item_id"], n["matches"], n["wins"]
         buy_s = n.get("avg_buy_time_s")
         group = n.get("bucket")
         rows.append({
@@ -962,7 +912,7 @@ def buy_rows(raw, names=None, bucket=None):
             "buy_pct": n.get("avg_buy_time_relative"),
             "avg_sell_s": n.get("avg_sell_time_s"),
             "wins": wins,
-            "win_rate": _win_rate(n, games, wins),
+            "win_rate": _win_rate(wins, games),
         })
 
     # group first when bucketed, then unknown buy time last
@@ -1033,25 +983,11 @@ def flow_rows(raw, names=None, phase_interval_s=600):
         except Exception:
             names = {}
 
-    nodes = raw.get("nodes") if isinstance(raw, dict) else None
-    if not isinstance(nodes, list):
-        nodes = [d for d in _walk_dicts(raw)
-                 if _pick(d, ITEM_KEYS) is not None
-                 and _pick(d, PHASE_KEYS) is not None]
-
-    summary = raw.get("summary") if isinstance(raw, dict) else None
-    pool = (summary or {}).get("matches") if isinstance(summary, dict) else None
-
+    pool = raw["summary"]["matches"]
     rows = []
-    for n in nodes:
-        if not isinstance(n, dict):
-            continue
-        item_id = _pick(n, ITEM_KEYS)
-        if item_id is None:
-            continue
-        games = _pick(n, COUNT_KEYS, 0) or 0
-        wins = _pick(n, WIN_KEYS) or 0
-        column = _pick(n, PHASE_KEYS, 0)
+    for n in raw["nodes"]:
+        item_id, games, wins, column = n["item_id"], n["matches"], n["wins"], n["column"]
+        adjusted = n.get("adjusted_win_rate")      # a fraction, 0-1
         rows.append({
             "phase": column,
             "window": phase_label(column, phase_interval_s),
@@ -1060,8 +996,8 @@ def flow_rows(raw, names=None, phase_interval_s=600):
             "buys": games,
             "players": n.get("players"),
             "pick_rate": round(games / pool * 100, 1) if pool else None,
-            "win_rate": _win_rate(n, games, wins),
-            "adj_win_rate": _adjusted(n),
+            "win_rate": _win_rate(wins, games),
+            "adj_win_rate": None if adjusted is None else round(adjusted * 100, 1),
             "avg_net_worth_at_buy": n.get("avg_net_worth_at_buy"),
         })
 
@@ -1080,25 +1016,18 @@ def flow_edges(raw, names=None, min_matches=1):
         except Exception:
             names = {}
 
-    edges = raw.get("edges") if isinstance(raw, dict) else None
-    if not isinstance(edges, list):
-        return []
-
     out = []
-    for e in edges:
-        if not isinstance(e, dict):
-            continue
-        games = _pick(e, COUNT_KEYS, 0) or 0
+    for e in raw["edges"]:
+        games, wins = e["matches"], e["wins"]
         if games < min_matches:
             continue
-        wins = _pick(e, WIN_KEYS) or 0
         src, dst = e.get("from_item_id"), e.get("to_item_id")
         out.append({
             "from": names.get(src, f"item {src}"),
             "to": names.get(dst, f"item {dst}"),
             "from_phase": e.get("from_column"),
             "matches": games,
-            "win_rate": _win_rate(e, games, wins),
+            "win_rate": _win_rate(wins, games),
         })
     out.sort(key=lambda r: -r["matches"])
     return out
@@ -1119,7 +1048,8 @@ def ability_order(hero_id, account_ids=(), days=DEFAULT_DAYS,
                               hero_id))
 
 
-SIGNATURE_SLOTS = ("Signature1", "Signature2", "Signature3", "Signature4")
+# a hero's `items` maps slot -> ability class name: signature1..signature4
+SIGNATURE_SLOTS = ("signature1", "signature2", "signature3", "signature4")
 
 ABILITY_STYLES = ("Names", "Numbers", "Both")
 
@@ -1127,39 +1057,24 @@ ABILITY_STYLES = ("Names", "Numbers", "Both")
 def _class_to_id(refresh=False):
     """{class_name: item_id} across every asset, abilities included."""
     out = {}
-    for it in _walk_dicts(items(refresh)):
-        iid, cls = it.get("id"), it.get("class_name")
-        if isinstance(iid, int) and isinstance(cls, str):
-            out.setdefault(cls, iid)
+    for it in items(refresh):
+        if it.get("class_name"):
+            out.setdefault(it["class_name"], it["id"])
     return out
-
-
-def _norm_slot(key):
-    """`Signature1`, `signature_1`, `SIGNATURE1` -> `signature1`."""
-    return re.sub(r"[^a-z0-9]", "", str(key).lower())
 
 
 def ability_slots(hero_id, refresh=False):
     """{ability_id: 1|2|3|4} for one hero."""
-    hero = next((h for h in _walk_dicts(heroes(refresh))
-                 if h.get("id") == hero_id and isinstance(h.get("items"), dict)),
-                None)
+    hero = next((h for h in heroes(refresh) if h["id"] == hero_id), None)
     if not hero:
         return {}
-
-    bound = {_norm_slot(k): v for k, v in hero["items"].items()}
+    bound = hero.get("items") or {}
     by_class = _class_to_id(refresh)
 
     slots = {}
     for position, slot in enumerate(SIGNATURE_SLOTS, start=1):
-        value = bound.get(_norm_slot(slot))
-        if isinstance(value, int):
-            ability_id = value
-        elif isinstance(value, str):
-            ability_id = by_class.get(value)
-        else:
-            continue
-        if isinstance(ability_id, int):
+        ability_id = by_class.get(bound.get(slot))
+        if ability_id is not None:
             slots[ability_id] = position
     return slots
 
@@ -1199,25 +1114,15 @@ def ability_rows(raw, names=None, top=25, hero_id=None, style="Names",
             except Exception:
                 slots = {}
 
-    nodes = raw if isinstance(raw, list) else None
-    if nodes is None:
-        nodes = [d for d in _walk_dicts(raw) if isinstance(d.get("abilities"),
-                                                           list)]
     rows = []
-    for n in nodes:
-        if not isinstance(n, dict):
-            continue
-        order = n.get("abilities")
-        if not isinstance(order, list):
-            continue
-        games = _pick(n, COUNT_KEYS, 0) or 0
-        wins = _pick(n, WIN_KEYS) or 0
+    for n in _list(raw, "/v1/analytics/ability-order-stats"):
+        order, games, wins = n["abilities"], n["matches"], n["wins"]
         rows.append({
             "order": format_order(order, names, slots, style),
             "ability_ids": order,
             "matches": games,
             "players": n.get("players"),
-            "win_rate": _win_rate(n, games, wins),
+            "win_rate": _win_rate(wins, games),
         })
     rows.sort(key=lambda r: -r["matches"])
     return rows[:top]
@@ -1225,55 +1130,15 @@ def ability_rows(raw, names=None, top=25, hero_id=None, style="Names",
 
 # ---- per-match builds, read out of match metadata
 
-ITEM_TIME_KEYS = ("game_time_s", "game_time", "time_s", "purchase_time_s",
-                  "bought_at_s", "buy_time_s")
-SOLD_TIME_KEYS = ("sold_time_s", "sold_time", "sell_time_s")
-TEAM_KEYS = ("team", "player_team", "team_number")
-WINNER_KEYS = ("winning_team", "match_winner", "winner", "match_result")
-
-
 def all_ability_ids(refresh=False):
     """Every id that is a hero ability rather than a shop item."""
     by_class = _class_to_id(refresh)
     out = set()
-    for hero in _walk_dicts(heroes(refresh)):
-        bound = hero.get("items")
-        if not isinstance(bound, dict):
-            continue
-        for value in bound.values():
-            if isinstance(value, int):
-                out.add(value)
-            elif isinstance(value, str) and value in by_class:
+    for hero in heroes(refresh):
+        for value in (hero.get("items") or {}).values():
+            if value in by_class:
                 out.add(by_class[value])
     return out
-
-
-# an explicit item key beats a bare `id`, so a long stats timeline that
-# happens to carry `id` cannot outrank the real purchase list
-STRICT_ITEM_KEYS = ("item_id", "upgrade_id", "ability_id")
-
-
-def _item_entries(player):
-    """The list of dicts inside a player node that looks like purchases."""
-    for keys in (STRICT_ITEM_KEYS, ITEM_KEYS):
-        best = []
-        for value in player.values():
-            if not isinstance(value, list) or not value:
-                continue
-            rows = [v for v in value if isinstance(v, dict)]
-            looks_right = [r for r in rows
-                           if _pick(r, keys) is not None
-                           and _pick(r, ITEM_TIME_KEYS) is not None]
-            if len(looks_right) > len(best):
-                best = looks_right
-        if best:
-            return best
-    return []
-
-
-def _match_winner(md):
-    """The winning side as an int, whatever the blob calls it."""
-    return winning_side(md)
 
 
 def match_builds(match_ids, account_ids=(), labels=None, limit=60,
@@ -1307,28 +1172,18 @@ def match_builds(match_ids, account_ids=(), labels=None, limit=60,
             continue
 
         champ = winning_side(md)
-        for player in _walk_dicts(md):
-            account_id = player.get("account_id")
-            if not isinstance(account_id, int) or account_id <= 0:
-                continue
+        for player in match_players(md):
+            account_id = player["account_id"]
             if wanted is not None and account_id not in wanted:
                 continue
-
-            entries = _item_entries(player)
-            if not entries:
+            bought_items = purchases(player)
+            if not bought_items:
                 continue
 
             hero_id = player.get("hero_id")
-            team = norm_side(_pick(player, TEAM_KEYS))
-            won = player_won(player)
-            if won is None and team is not None and champ is not None:
-                won = (team == champ)
-
+            won = _won(player, champ)
             who = labels.get(account_id, {})
-            for e in entries:
-                item_id = _pick(e, ITEM_KEYS)
-                bought = _pick(e, ITEM_TIME_KEYS)
-                sold = _pick(e, SOLD_TIME_KEYS)
+            for item_id, bought, sold in bought_items:
                 rows.append({
                     "match_id": mid,
                     "account_id": account_id,
@@ -1341,7 +1196,7 @@ def match_builds(match_ids, account_ids=(), labels=None, limit=60,
                     "item_id": item_id,
                     "bought_s": bought,
                     "buy_time": mmss(bought),
-                    "sold_s": sold or None,
+                    "sold_s": sold,
                     "won": won,
                 })
         time.sleep(pause)
@@ -1407,20 +1262,15 @@ def metadata_report(match_id):
     Returns a small dict rather than printing, so both front ends can show it.
     """
     md = get_json(f"/v1/matches/{match_id}/metadata", disable_steam="true")
-    players = [d for d in _walk_dicts(md)
-               if isinstance(d.get("account_id"), int) and d["account_id"] > 0]
+    players = match_players(md)
     sample = players[0] if players else {}
-    lists = {k: f"{len(v)} x {sorted(v[0])[:12]}"
-             for k, v in sample.items()
-             if isinstance(v, list) and v and isinstance(v[0], dict)}
     return {
         "match_id": match_id,
         "top_level_keys": sorted(md)[:20] if isinstance(md, dict) else [],
         "players_found": len(players),
         "player_keys": sorted(sample)[:30],
-        "list_fields_on_player": lists,
-        "purchases_found": len(_item_entries(sample)),
-        "winner": _match_winner(md),
+        "purchases_found": len(purchases(sample)),
+        "winner": winning_side(md),
     }
 
 
@@ -1511,11 +1361,6 @@ def top_heroes_for(account_id, days=DEFAULT_DAYS, match_mode=CUSTOMS_ONLY,
 
 # ---- bulk match metadata: many matches in one request
 
-MATCH_ID_KEYS = ("match_id", "id")
-START_KEYS = ("start_time", "start_time_s", "started_at")
-DURATION_KEYS = ("duration_s", "match_duration_s", "duration")
-
-
 def bulk_match_metadata(account_ids=(), days=DEFAULT_DAYS,
                         match_mode=CUSTOMS_ONLY, limit=1000, match_ids=(),
                         min_match_id=None, refresh=False, with_items=True,
@@ -1566,33 +1411,20 @@ def _match_rows(match, account_ids=None, labels=None, names=None,
     hero_lookup = hero_lookup or {}
     ability_ids = ability_ids or set()
 
-    mid = _pick(match, MATCH_ID_KEYS)
-    if mid is None:
-        mid = _find_scalar(match, *MATCH_ID_KEYS)
-    start = _pick(match, START_KEYS)
+    body = match_body(match)
+    mid, start = body["match_id"], start_epoch(body.get("start_time"))
     champ = winning_side(match)
 
     rows = []
-    for player in _walk_dicts(match):
-        account_id = player.get("account_id")
-        if not isinstance(account_id, int) or account_id <= 0:
-            continue
+    for player in match_players(match):
+        account_id = player["account_id"]
         if account_ids is not None and account_id not in account_ids:
             continue
-        entries = _item_entries(player)
-        if not entries:
-            continue
-
         hero_id = player.get("hero_id")
-        team = norm_side(_pick(player, TEAM_KEYS))
-        won = player_won(player)
-        if won is None and team is not None and champ is not None:
-            won = (team == champ)
+        won = _won(player, champ)
         who = labels.get(account_id, {})
 
-        for e in entries:
-            item_id = _pick(e, ITEM_KEYS)
-            bought = _pick(e, ITEM_TIME_KEYS)
+        for item_id, bought, sold in purchases(player):
             rows.append({
                 "match_id": mid,
                 "start_time": start,
@@ -1606,7 +1438,7 @@ def _match_rows(match, account_ids=None, labels=None, names=None,
                 "item_id": item_id,
                 "bought_s": bought,
                 "buy_time": mmss(bought),
-                "sold_s": _pick(e, SOLD_TIME_KEYS) or None,
+                "sold_s": sold,
                 "won": won,
             })
     return rows
@@ -1635,16 +1467,11 @@ def bulk_build_rows(raw, account_ids=(), labels=None, names=None,
             ability_ids = set()
 
     wanted = {int(a) for a in account_ids} if account_ids else None
-    matches = raw if isinstance(raw, list) else None
-    if matches is None:
-        matches = [raw] if isinstance(raw, dict) else []
-
     rows = []
-    for match in matches:
-        if isinstance(match, dict):
-            rows.extend(_match_rows(match, wanted, labels, names, hero_lookup,
-                                    ability_ids))
-    rows.sort(key=lambda r: (r["match_id"] or 0, r["player"],
+    for match in _list(raw, "/v1/matches/metadata"):
+        rows.extend(_match_rows(match, wanted, labels, names, hero_lookup,
+                                ability_ids))
+    rows.sort(key=lambda r: (r["match_id"], r["player"],
                              r["bought_s"] or 0))
     return rows
 
@@ -1666,27 +1493,18 @@ def hit_limit(raw, limit):
 
 def bulk_matches(raw):
     """Match-level rows from a bulk response, for the local store."""
-    matches = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict)
-                                                 else [])
     out = []
-    for m in matches:
-        if not isinstance(m, dict):
-            continue
-        mid = _pick(m, MATCH_ID_KEYS) or _find_scalar(m, *MATCH_ID_KEYS)
-        if mid is None:
-            continue
-        players = []
-        for p in _walk_dicts(m):
-            account_id = p.get("account_id")
-            if isinstance(account_id, int) and account_id > 0:
-                players.append({"account_id": account_id,
-                                "hero_id": p.get("hero_id"),
-                                "team": norm_side(_pick(p, TEAM_KEYS)),
-                                "won": player_won(p)})
+    for m in _list(raw, "/v1/matches/metadata"):
+        players = [{"account_id": p["account_id"],
+                    "hero_id": p.get("hero_id"),
+                    "team": side_of(p.get("team")),
+                    "won": player_won(p)}
+                   for p in match_players(m)]
         out.append({
-            "match_id": mid,
-            "start_time": _pick(m, START_KEYS),
-            "duration_s": _pick(m, DURATION_KEYS),
+            "match_id": m["match_id"],
+            # Unix seconds: the store's column is INTEGER and filtered by number
+            "start_time": start_epoch(m.get("start_time")),
+            "duration_s": m.get("duration_s"),
             "match_mode": m.get("match_mode"),
             "game_mode": m.get("game_mode"),
             "winning_team": winning_side(m),
@@ -1720,130 +1538,88 @@ def bulk_participants(match_ids, account_ids=(), days=None,
                                       game_mode=game_mode)
         except Exception:
             continue
-        matches = raw if isinstance(raw, list) else [raw]
-        for m in matches:
-            if not isinstance(m, dict):
-                continue
-            mid = _pick(m, MATCH_ID_KEYS) or _find_scalar(m, *MATCH_ID_KEYS)
-            if mid is None:
-                continue
-            players = {}
-            for p in _walk_dicts(m):
-                account_id = p.get("account_id")
-                if isinstance(account_id, int) and account_id > 0:
-                    players[account_id] = {
-                        "hero_id": p.get("hero_id"),
-                        "team": norm_side(_pick(p, TEAM_KEYS)),
-                        "won": player_won(p)}
+        for m in _list(raw, "/v1/matches/metadata"):
+            players = {p["account_id"]: {"hero_id": p.get("hero_id"),
+                                         "team": side_of(p.get("team")),
+                                         "won": player_won(p)}
+                       for p in match_players(m)}
             if players:
-                out[mid] = players
+                out[m["match_id"]] = players
     return out
 
 
-SIDE_RE = re.compile(r"^\s*team[_\s-]*(\d+)\s*$", re.I)
-PLAYER_OUTCOME_KEYS = ("player_match_outcome", "match_outcome", "outcome")
+# ---- match metadata: the fields both match endpoints send
+#
+# /v1/matches/metadata and /v1/matches/{id}/metadata carry the same facts in two
+# encodings, and deadlock-server sends the second (docs/API_REFERENCE.md). These
+# read exactly those fields; a value outside them raises UnexpectedResponse.
+
+SIDES = {"Team0": 0, "Team1": 1, 0: 0, 1: 1}
+# not a result: Penalized, PenalizedParty, NotScored (3, 4, 5) and invalid (0)
+RESULTS = {"Win": True, "Loss": False, WIN: True, LOSS: False}
 
 
-def norm_side(value):
-    """'Team1' -> 1, 1 -> 1, anything else -> None."""
-    if isinstance(value, bool):
+class UnexpectedResponse(ValueError):
+    """The API sent something docs/API_REFERENCE.md doesn't describe."""
+
+
+def match_body(md):
+    """The match itself; the per-match endpoint wraps it in `match_info`."""
+    body = md.get("match_info", md) if isinstance(md, dict) else None
+    if not isinstance(body, dict) or "match_id" not in body:
+        raise UnexpectedResponse(f"not a match: {str(md)[:120]}")
+    return body
+
+
+def match_players(md):
+    """A match's players. Empty when asked for without include_player_info."""
+    return [p for p in match_body(md).get("players") or []
+            if isinstance(p.get("account_id"), int) and p["account_id"] > 0]
+
+
+def side_of(value):
+    """'Team0' or 0 -> 0, 'Team1' or 1 -> 1, None -> None."""
+    if value is None:
         return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        m = SIDE_RE.match(value)
-        if m:
-            return int(m.group(1))
-        if value.strip().isdigit():
-            return int(value)
-    return None
+    if isinstance(value, (str, int)) and value in SIDES:
+        return SIDES[value]
+    raise UnexpectedResponse(f"unknown team {value!r}")
 
 
 def player_won(player):
-    """A player's own result, which beats reconciling sides against a winner."""
-    for key in PLAYER_OUTCOME_KEYS:
-        v = player.get(key)
-        if isinstance(v, bool):
-            return v
-        if isinstance(v, int):
-            if v == WIN:
-                return True
-            if v == LOSS:
-                return False
-        elif isinstance(v, str):
-            low = v.strip().lower()
-            if low.startswith("win") or low == "teamwin":
-                return True
-            if low.startswith(("loss", "lose", "defeat")):
-                return False
-    return None
+    """True or False, or None when the match didn't count for the player."""
+    return RESULTS.get(player.get("player_match_outcome"))
 
 
-def winning_side(match):
-    """Which side (normalised) won, preferring the players' own outcomes."""
-    for p in _walk_dicts(match):
-        if not isinstance(p.get("account_id"), int) or p["account_id"] <= 0:
-            continue
-        side = norm_side(_pick(p, TEAM_KEYS))
-        won = player_won(p)
-        if side is not None and won is not None:
-            return side if won else _other_side(match, side)
-    return norm_side(_match_winner_raw(match))
+def winning_side(md):
+    """0 or 1, from `winning_team`, which uses the same numbering as `team`."""
+    return side_of(match_body(md).get("winning_team"))
 
 
-def _other_side(match, side):
-    """The other side present in a match, when there are exactly two."""
-    sides = {norm_side(_pick(p, TEAM_KEYS)) for p in _walk_dicts(match)
-             if isinstance(p.get("account_id"), int) and p["account_id"] > 0}
-    sides = {s for s in sides if s is not None}
-    others = sides - {side}
-    return others.pop() if len(others) == 1 else None
+def _won(player, champ):
+    """The player's own result, else whether their side won."""
+    won = player_won(player)
+    team = side_of(player.get("team"))
+    if won is None and team is not None and champ is not None:
+        won = team == champ
+    return won
 
 
-def _match_winner_raw(match):
-    """The raw value of whichever winner key is present."""
-    for d in _walk_dicts(match):
-        for key in WINNER_KEYS:
-            if key in d and norm_side(d[key]) is not None:
-                return d[key]
-    return None
+def start_epoch(value):
+    """start_time as Unix seconds. The batch endpoint sends 'YYYY-MM-DD HH:MM:SS' UTC."""
+    if value is None or (isinstance(value, int) and not isinstance(value, bool)):
+        return value
+    if isinstance(value, str):
+        stamp = datetime.datetime.fromisoformat(value.strip().replace("Z", ""))
+        return int(stamp.replace(tzinfo=datetime.timezone.utc).timestamp())
+    raise UnexpectedResponse(f"unknown start_time {value!r}")
 
 
-def winner_offset(lineups):
-    """
-    Work out, across every match at once, how the reported winner value lines
-    up with the side keys.
-    """
-    winners, sides = set(), set()
-    for m in lineups:
-        w = m.get("winner")
-        if isinstance(w, int) and not isinstance(w, bool):
-            winners.add(w)
-        sides |= {k for k in m.get("sides", {}) if isinstance(k, int)}
-    if not winners or not sides:
-        return None
-    if winners <= sides:
-        return 0
-    for shift in (-1, 1):
-        if {w + shift for w in winners} <= sides:
-            return shift
-    return None
-
-
-def resolve_winner(winner, side_keys):
-    """Map a reported winning-team value onto the side keys actually present."""
-    if winner is None:
-        return None
-    keys = [k for k in side_keys if isinstance(k, int)]
-    if not keys:
-        return None
-    if winner in keys:
-        return winner
-    if len(keys) == 2:
-        for shift in (-1, 1):
-            if winner + shift in keys:
-                return winner + shift
-    return None
+def purchases(player):
+    """[(item_id, bought_s, sold_s or None)] from a player's `items`."""
+    return [(e["item_id"], e["game_time_s"], e.get("sold_time_s") or None)
+            for e in player.get("items") or []
+            if e.get("item_id") is not None and e.get("game_time_s") is not None]
 
 
 def side_label(teams, joiner="/"):
@@ -1911,23 +1687,14 @@ def bulk_lineups(account_ids=(), days=DEFAULT_DAYS, match_mode=CUSTOMS_ONLY,
                               game_mode=game_mode,
                               min_average_badge=min_average_badge,
                               since=since, until=until)
-    matches = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict)
-                                                 else [])
     out = []
-    for m in matches:
-        if not isinstance(m, dict):
-            continue
-        mid = _pick(m, MATCH_ID_KEYS) or _find_scalar(m, *MATCH_ID_KEYS)
-        if mid is None:
-            continue
+    for m in _list(raw, "/v1/matches/metadata"):
         sides = {}
-        for p in _walk_dicts(m):
-            account_id = p.get("account_id")
-            if not isinstance(account_id, int) or account_id <= 0:
-                continue
+        for p in match_players(m):
+            account_id = p["account_id"]
             hero_id = p.get("hero_id")
             pre = p.get("pregame_hero_id")
-            sides.setdefault(norm_side(_pick(p, TEAM_KEYS)), []).append({
+            sides.setdefault(side_of(p.get("team")), []).append({
                 "account_id": account_id,
                 "hero_id": hero_id,
                 "hero": names.get(hero_id, f"hero {hero_id}"),
@@ -1941,8 +1708,8 @@ def bulk_lineups(account_ids=(), days=DEFAULT_DAYS, match_mode=CUSTOMS_ONLY,
                 "is_roster": account_id in roster,
             })
         if len(sides) >= 2:
-            out.append({"match_id": mid,
-                        "start_time": _pick(m, START_KEYS),
+            out.append({"match_id": m["match_id"],
+                        "start_time": start_epoch(m.get("start_time")),
                         "match_mode": m.get("match_mode"),
                         "game_mode": m.get("game_mode"),
                         "winner": winning_side(m),
@@ -1960,7 +1727,6 @@ def hero_combos(lineups, size=3, team=None, roster_only=True, min_games=2,
     """Heroes that show up together on the same side."""
     from itertools import combinations
 
-    shift = winner_offset(lineups)
     tally, side_games = {}, Counter()
     for m in lineups:
         for side, group in m["sides"].items():
@@ -1972,9 +1738,7 @@ def hero_combos(lineups, size=3, team=None, roster_only=True, min_games=2,
             if team and label != team:
                 continue
             side_games[label] += 1
-            champ = (None if shift is None or m["winner"] is None
-                     else resolve_winner(m["winner"] + shift, m["sides"]))
-            won = None if champ is None else (side == champ)
+            won = None if m["winner"] is None else side == m["winner"]
             for combo in combinations(sorted({p["hero"] for p in picked}),
                                       size):
                 key = (label, combo)
@@ -2029,10 +1793,9 @@ def rank_tiers(refresh=False):
     """
     out = {}
     try:
-        for r in _walk_dicts(ranks(refresh)):
-            tier, name = r.get("tier"), r.get("name")
-            if isinstance(tier, int) and name:
-                out.setdefault(tier, name)
+        for r in ranks(refresh):
+            if r.get("name"):
+                out.setdefault(r["tier"], r["name"])
     except Exception:
         pass
     if not out:
