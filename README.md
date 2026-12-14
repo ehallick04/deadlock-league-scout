@@ -60,5 +60,7 @@ go), then:
 
 - Badges are tier*10 + subrank with subranks 1-6, so you can't average them
   directly (76 -> 81 is one step). `team_ranks.py` averages ladder rungs instead.
+- `docs/API_REFERENCE.md` is the API's real request and response fields; regenerate it with
+  `.venv/bin/python api_reference.py` after an API change.
 - `.streamlit/secrets.toml.example` has the optional server and password
   settings. The Objectives tab only works with the server.

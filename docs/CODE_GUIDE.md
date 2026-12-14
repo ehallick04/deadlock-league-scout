@@ -9,6 +9,7 @@ feature: new files, new tabs or options, and a row under "Common changes".
 |---|---|
 | UI | Streamlit. `app.py` is the entry point; the sidebar radio picks a mode (Teams, Matches, Standings). Matches and Standings live in their own `*_view.py` with a `render()`; Teams is inline in `app.py`. |
 | API calls | Only `api.py` talks to deadlock-api.com (`get_json`, with a disk cache under `cache/` and TTL rules). Finished matches are cached for good. |
+| API fields | `docs/API_REFERENCE.md` lists what each endpoint takes and returns, including the two encodings of match metadata. Read it instead of guessing; regenerate with `api_reference.py`. |
 | Server | `server.py` routes match metadata through deadlock-server **only** when `DEADLOCK_SERVER` is set. Unset means direct API, same behaviour. |
 | Meaning of data | `deadlock.py` turns raw responses into ranks, heroes, lineups, builds. Sides and winners go through `norm_side` / `resolve_winner` / `winner_offset`. |
 | Ranks | Badge = tier × 10 + subrank (1–6). Average on ladder rungs (`team_ranks.position` / `badge_at`), never raw badges. |
@@ -50,6 +51,7 @@ roster_import.py    Turn league team pages / pastes / harvested bundles into ros
 build_rosters.py    Saved pages -> rosters.json; keeps a team's last roster when its
                     page comes back empty; drops teams marked disbanded.
 scan_league.py      CLI: every league game (or sets, or heroes) to CSV.
+api_reference.py    Writes docs/API_REFERENCE.md from the OpenAPI spec and one live match.
 gate.py             Password gate (pbkdf2 hashes in secrets); `python gate.py` makes a hash.
 safe.py             _safe(): escape markdown in player-controlled text.
 rosters.json        League teams and players (committed).
@@ -118,5 +120,5 @@ password gate) go in the app's Secrets box on Streamlit Cloud, in the shape of
 | Standings rules | `team_ranks.py` (`MIN_RANKED`, `_counted`, `PLAYING_ROLES`), `standings_view.py`, `test_team_ranks.py` |
 | New roster or team fields | `roster_import.py` parser, `build_rosters._entry`, `teams.py` (`info`, `roster`), rebuild `rosters.json` |
 | A new Teams tab | `app.py` `st.tabs` list and its `with tab_...` block, a loader with `st.cache_data` |
-| A new API call | `api.get_json` (+ `TTL_RULES` if it needs its own cache time), parsing in `deadlock.py`, server route in `server.py` only if it should go through deadlock-server |
+| A new API call | `docs/API_REFERENCE.md` (fields, defaults, rate limits), `api.get_json` (+ `TTL_RULES` if it needs its own cache time), parsing in `deadlock.py`, server route in `server.py` only if it should go through deadlock-server |
 | Anything showing a player name | wrap it in `safe._safe` |
